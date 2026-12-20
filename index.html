@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=16">
+  <link rel="stylesheet" href="assets/css/style.css?v=18">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
 </head>
 <body>
 
-  <!-- ===== 顶部导航 ===== -->
+  
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#explore" aria-label="返回首页">
@@ -63,13 +63,13 @@
     </div>
   </header>
 
-  <!-- 语言切换面板 -->
+  
   <div id="langPanel" class="lang-panel" hidden>
     <div class="lang-panel-head"><strong>🌐 Language / 语言</strong></div>
     <div id="langList" class="lang-list"></div>
   </div>
 
-  <!-- 通知面板 -->
+  
   <div id="notifPanel" class="notif-panel" hidden>
     <div class="notif-head">
       <strong>🔔 <span data-i18n="notif_title">通知</span></strong>
@@ -78,7 +78,7 @@
     <div id="notifList" class="notif-list"></div>
   </div>
 
-  <!-- ===== 英雄区 ===== -->
+  
   <section class="hero">
     <div class="hero-stars" aria-hidden="true">
       <span>✦</span><span>✧</span><span>★</span><span>✦</span><span>✧</span><span>★</span>
@@ -107,9 +107,9 @@
     </div>
   </section>
 
-  <!-- ===== 主内容 ===== -->
+  
   <main>
-    <!-- 安装教程区 -->
+    
     <section id="install" class="section install-section">
       <div class="container">
         <div class="section-head">
@@ -145,7 +145,7 @@
       </div>
     </section>
 
-    <!-- 探索区 -->
+    
     <section id="explore" class="section">
       <div class="container">
         <div class="section-head">
@@ -179,7 +179,7 @@
       </div>
     </section>
 
-    <!-- 分类说明区 -->
+    
     <section id="categories" class="section section-alt">
       <div class="container">
         <div class="section-head">
@@ -192,7 +192,7 @@
       </div>
     </section>
 
-    <!-- 关于区 -->
+    
     <section id="about" class="section">
       <div class="container about-inner">
         <div>
@@ -208,7 +208,7 @@
     </section>
   </main>
 
-  <!-- ===== 页脚 ===== -->
+  
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="brand footer-brand"><span class="brand-star">★</span> SM64 <b>Co-op DX</b> Mods</div>
@@ -216,7 +216,7 @@
     </div>
   </footer>
 
-  <!-- ===== 登录 / 注册弹窗 ===== -->
+  
   <div id="authModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-sm">
@@ -226,7 +226,7 @@
         <button class="auth-tab" data-tab="register" role="tab" data-i18n="tab_register">注册</button>
       </div>
 
-      <!-- 登录表单 -->
+      
       <form id="loginForm" class="auth-form">
         <div class="form-group">
           <label for="loginEmail" data-i18n="label_email">邮箱</label>
@@ -241,7 +241,7 @@
         <p class="form-switch"><span data-i18n="no_account">还没有账号？</span><button type="button" data-tab="register" data-i18n="register">注册</button></p>
       </form>
 
-      <!-- 注册表单 -->
+      
       <form id="registerForm" class="auth-form" hidden>
         <div class="avatar-picker">
           <label class="avatar-preview" for="regAvatar" title="点击上传头像">
@@ -278,7 +278,7 @@
     </div>
   </div>
 
-  <!-- ===== 发布模组弹窗 ===== -->
+  
   <div id="publishModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-lg">
@@ -308,7 +308,7 @@
           <small class="field-hint"><span id="pubDescCount">0</span> · <span data-i18n="pub_desc_hint">字数无上限，想写多少写多少</span></small>
         </div>
 
-        <!-- 下载资源：多链接 + 多文件 -->
+        
         <div class="form-group">
           <label data-i18n="pub_downloads">下载资源（链接 / ZIP）</label>
           <div id="downloadList" class="dynamic-list"></div>
@@ -320,7 +320,7 @@
           <small class="field-hint" data-i18n="pub_upload_hint">上传失败会自动改用外链填写</small>
         </div>
 
-        <!-- 封面 -->
+        
         <div class="form-group">
           <label data-i18n="pub_cover">封面图片</label>
           <div class="cover-picker">
@@ -335,7 +335,7 @@
           </div>
         </div>
 
-        <!-- 效果展示图：多张 -->
+        
         <div class="form-group">
           <label data-i18n="pub_images">效果展示图（可多张）</label>
           <div id="imageList" class="image-list"></div>
@@ -345,7 +345,7 @@
           </div>
         </div>
 
-        <!-- 视频展示：多段视频（上传或链接） -->
+        
         <div class="form-group">
           <label data-i18n="pub_videos">视频展示（可多个）</label>
           <div id="videoList" class="dynamic-list"></div>
@@ -370,7 +370,7 @@
     </div>
   </div>
 
-  <!-- ===== 模组详情弹窗 ===== -->
+  
   <div id="detailModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-lg detail-card">
@@ -379,7 +379,7 @@
     </div>
   </div>
 
-  <!-- ===== 个人中心弹窗 ===== -->
+  
   <div id="profileModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-lg profile-card">
@@ -388,7 +388,7 @@
     </div>
   </div>
 
-  <!-- ===== 用户资料弹窗（查看他人 / 关注） ===== -->
+  
   <div id="userModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-sm">
@@ -397,7 +397,7 @@
     </div>
   </div>
 
-  <!-- ===== 切换账号弹窗 ===== -->
+  
   <div id="switchModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-sm">
@@ -421,7 +421,7 @@
     </div>
   </div>
 
-  <!-- ===== 搜索玩家弹窗 ===== -->
+  
   <div id="findPlayerModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-sm">
@@ -437,7 +437,7 @@
     </div>
   </div>
 
-  <!-- ===== 设置弹窗 ===== -->
+  
   <div id="settingsModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-card modal-card-sm">
@@ -469,10 +469,10 @@
     </div>
   </div>
 
-  <!-- 提示条 -->
+  
   <div id="toast" class="toast" hidden></div>
 
-  <script src="assets/js/i18n.js?v=16"></script>
-  <script src="assets/js/app.js?v=16"></script>
+  <script src="assets/js/i18n.js?v=18"></script>
+  <script src="assets/js/app.js?v=18"></script>
 </body>
 </html>
