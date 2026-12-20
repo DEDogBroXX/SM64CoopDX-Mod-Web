@@ -220,6 +220,7 @@ img { display: block; max-width: 100%; }
 
 /* ---------- 模组网格 ---------- */
 .mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 22px; }
+.loading-state { grid-column: 1 / -1; text-align: center; padding: 70px 20px; color: var(--muted); font-weight: 700; font-size: 15px; }
 .mod-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   overflow: hidden; transition: var(--transition); cursor: pointer; display: flex; flex-direction: column;
