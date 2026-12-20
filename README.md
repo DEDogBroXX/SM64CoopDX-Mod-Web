@@ -2,6 +2,9 @@
 
 一个为 Super Mario 64 Co-op DX 玩家打造的模组分享网站，风格参考 [sm64coopdx.com](https://sm64coopdx.com)。纯静态站点，通过 GitHub Actions 自动部署到 GitHub Pages。
 
+网站:
+https://dedogbroxx.github.io/SM64CoopDX-Mod-Web/index.html
+
 ## 功能
 
 - **注册 / 登录**：注册仅支持 QQ 邮箱（`@qq.com`），密码使用 SHA-256 加盐哈希后存储
