@@ -44,8 +44,25 @@
   const dbDeleteWhere = (table, col, val) => sbRequest(table + '?' + col + '=eq.' + encodeURIComponent(val), { method: 'DELETE', headers: REP });
 
   /* ---------- Storage 上传 ---------- */
-  async function uploadFile(path, file) {
+  // 把 base64 data URL 转成 Blob；File 对象原样返回
+  function toUploadBlob(input, fallbackMime) {
+    if (input instanceof Blob) return input;
+    if (typeof input === 'string' && input.startsWith('data:')) {
+      try {
+        const [head, b64] = input.split(',');
+        const mime = (head.match(/data:([^;]+)/) || [])[1] || fallbackMime || 'image/jpeg';
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return new Blob([arr], { type: mime });
+      } catch (e) { return null; }
+    }
+    return input;
+  }
+  async function uploadFile(path, input) {
     try {
+      const file = toUploadBlob(input, path.endsWith('.jpg') || path.endsWith('.png') ? 'image/jpeg' : 'application/octet-stream');
+      if (!file) return null;
       const res = await fetch(SB.url + '/storage/v1/object/' + path, {
         method: 'POST',
         headers: {
@@ -67,6 +84,7 @@
       id: r.id, name: r.name, email: r.email || '', passwordHash: r.password_hash || '',
       avatar: r.avatar || defaultAvatar(r.name), region: r.region || '', status: r.status || '',
       country: r.country || '', language: r.language || 'zh-CN', timezone: r.timezone || 'Asia/Shanghai',
+      links: r.links || [],
       emailVerified: r.email_verified !== false,
       following: r.following || [], isOfficial: !!r.is_official, createdAt: r.created_at || Date.now(),
     };
@@ -76,6 +94,7 @@
       id: u.id, name: u.name, email: u.email || '', password_hash: u.passwordHash || '',
       avatar: u.avatar || '', region: u.region || '', status: u.status || '',
       country: u.country || '', language: u.language || 'zh-CN', timezone: u.timezone || 'Asia/Shanghai',
+      links: u.links || [],
       email_verified: !!u.emailVerified,
       following: u.following || [], is_official: !!u.isOfficial, created_at: u.createdAt || Date.now(),
     };
@@ -124,8 +143,38 @@
     { id: 'cs',      name: 'CS 模组',   icon: '⚔️', color: '#ff5b6e', descKey: 'catdesc_cs',      bg: 'linear-gradient(135deg,#a82533,#521218)' },
     { id: 'action',  name: '动作集模组', icon: '🤸', color: '#48d6e8', descKey: 'catdesc_action',  bg: 'linear-gradient(135deg,#1e8a9c,#0e3a52)' },
     { id: 'flood',   name: 'Flood',     icon: '🌊', color: '#63e6be', descKey: 'catdesc_flood',   bg: 'linear-gradient(135deg,#1e8a76,#0e3a35)' },
+    { id: 'music',   name: '音乐模组',  icon: '🎵', color: '#ff6fb5', descKey: 'catdesc_music',   bg: 'linear-gradient(135deg,#a81e6b,#52102f)' },
+    /* —— sm64coopdx 官方 mod 分类（补全） —— */
+    { id: 'gamemode', name: '游戏模式',   icon: '🕹️', color: '#ffb454', descKey: 'catdesc_gamemode', bg: 'linear-gradient(135deg,#b86a1e,#5a320e)' },
+    { id: 'gamelevel', name: '游戏模式关卡', icon: '🧩', color: '#7dd3fc', descKey: 'catdesc_gamelevel', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
+    { id: 'customchar', name: '自定义角色', icon: '🧑', color: '#f472b6', descKey: 'catdesc_customchar', bg: 'linear-gradient(135deg,#a8326e,#52102f)' },
+    { id: 'withmoveset', name: '带招式',  icon: '🥋', color: '#fca5a5', descKey: 'catdesc_withmoveset', bg: 'linear-gradient(135deg,#a83a3a,#521414)' },
+    { id: 'command', name: '指令（旧版）', icon: '⌨️', color: '#cbd5e1', descKey: 'catdesc_command', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
+    { id: 'dynos',   name: 'DynOS',      icon: '⚙️', color: '#a3e635', descKey: 'catdesc_dynos', bg: 'linear-gradient(135deg,#5a8a1e,#2a4a0e)' },
+    { id: 'gamemodifier', name: '游戏修改器', icon: '🎛️', color: '#fbbf24', descKey: 'catdesc_gamemodifier', bg: 'linear-gradient(135deg,#8a6a1e,#4a320e)' },
+    { id: 'widdlepets', name: 'WiddlePets', icon: '🐾', color: '#f9a8d4', descKey: 'catdesc_widdlepets', bg: 'linear-gradient(135deg,#a83a6e,#52102f)' },
+    { id: 'playermodifier', name: '玩家修改器', icon: '🏃', color: '#38bdf8', descKey: 'catdesc_playermodifier', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
+    { id: 'movesets', name: '招式',      icon: '👊', color: '#fb7185', descKey: 'catdesc_movesets', bg: 'linear-gradient(135deg,#a83a4a,#52101e)' },
+    { id: 'animations', name: '动画',     icon: '🎬', color: '#c084fc', descKey: 'catdesc_animations', bg: 'linear-gradient(135deg,#6a3aa8,#321a52)' },
+    { id: 'graphicsui', name: '画面 / UI', icon: '🖼️', color: '#2dd4bf', descKey: 'catdesc_graphicsui', bg: 'linear-gradient(135deg,#1e8a7a,#0e3a32)' },
+    { id: 'joke',    name: '整活',       icon: '😂', color: '#fde047', descKey: 'catdesc_joke', bg: 'linear-gradient(135deg,#8a7a1e,#4a3e0e)' },
+    { id: 'resources', name: '资源',     icon: '📦', color: '#93c5fd', descKey: 'catdesc_resources', bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
+    /* —— 独立分类（与 GitHub 等来源类并列） —— */
+    { id: 'hanhua',  name: '汉化',       icon: '🌏', color: '#4ade80', descKey: 'catdesc_hanhua', bg: 'linear-gradient(135deg,#1e8a4a,#0e3a20)' },
+    { id: 'utility', name: '工具辅助',    icon: '🛠️', color: '#94a3b8', descKey: 'catdesc_utility', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
+    { id: 'github',   name: 'GitHub',   icon: '🐙', color: '#b7c0cd', descKey: 'catdesc_github',  bg: 'linear-gradient(135deg,#3a414c,#161a20)' },
+    { id: 'gamebanana', name: 'GameBanana', icon: '🍌', color: '#ffd23f', descKey: 'catdesc_gamebanana', bg: 'linear-gradient(135deg,#a8861e,#4a3a0e)' },
+    { id: 'coopdx',  name: 'sm64coopdx.com', icon: '🍊', color: '#ff9f45', descKey: 'catdesc_coopdx', bg: 'linear-gradient(135deg,#b8561e,#5a2a0e)' },
+    { id: 'othersite', name: '其他网站',  icon: '🌐', color: '#7aa2f7', descKey: 'catdesc_othersite', bg: 'linear-gradient(135deg,#2a5aa8,#122a52)' },
   ];
-  const EN_CAT = { mod:'Mod', lua:'Lua', romhack:'Romhack', game:'Game', cs:'CS', action:'Action Sets', flood:'Flood' };
+  const EN_CAT = {
+    mod:'Mod', lua:'Lua', romhack:'Romhack', game:'Game', cs:'CS', action:'Action Sets', flood:'Flood', music:'Music',
+    gamemode:'Game Modes', gamelevel:'Game Mode Levels', customchar:'Custom Characters', withmoveset:'with Moveset',
+    command:'Command (Legacy)', dynos:'DynOS', gamemodifier:'Game Modifiers', widdlepets:'WiddlePets',
+    playermodifier:'Player Modifiers', movesets:'Movesets', animations:'Animations', graphicsui:'Graphics / UI',
+    joke:'Joke', resources:'Resources', hanhua:'Chinese Localization', utility:'Tools & Utility',
+    github:'GitHub', gamebanana:'GameBanana', coopdx:'sm64coopdx.com', othersite:'Other Sites',
+  };
   const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang' };
   const COUNTRIES = ['CN','US','JP','KR','GB','DE','FR','ES','IT','BR','RU','NL','CZ','PL','OTHER'];
   const TIMEZONES = [
@@ -139,22 +188,23 @@
   const OFFICIAL_USER = {
     id: 'official-dedogbroxx', name: 'DEDogBroXX', email: '', passwordHash: '',
     region: '中国', status: 'Romhack 移植作者', country: 'CN', language: 'zh-CN', timezone: 'Asia/Shanghai',
+    links: [{ label: 'GitHub', url: 'https://github.com/DEDogBroXX' }],
     emailVerified: true, following: [], isOfficial: true,
     createdAt: Date.now() - 1000*60*60*24*365,
   };
   const GH = 'https://github.com/DEDogBroXX/';
   const DAY = 86400000;
   const OFFICIAL_MODS = [
-    { id: 'of-puzzlebox', category: 'romhack', title: 'Puzzlebox 64', version: 'v1.0', download: GH+'Puzzlebox-64', tags: ['解谜','关卡','移植'], desc: '中国改版作者 Bramblewood 利用物理与化学知识设计的关卡，需要深入思考才能通关。zmzmka 修复了 EEP 命名，并将暂停传送改为主地图。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*2 },
-    { id: 'of-normal', category: 'romhack', title: 'A Normal ROM Hack', version: 'v1.0', download: GH+'SM64CoopDX_Mod-A-NORMAL-ROM-HACK', tags: ['关卡','移植'], desc: 'Torbi 制作的常规 ROM Hack，包含森林地图模型（B3313）、SMW 城堡音乐重制、Do the Mario 重混、Koopa 主题金属混音等内容。由 DogBro 移植。', createdAt: Date.now()-DAY*3 },
-    { id: 'of-cup', category: 'romhack', title: 'C-up Boost Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-C-up-Boost-Challenge', tags: ['挑战','练习','Demo'], desc: '适合新手练习 C-up boost（仰视镜头加速）的改版，目前处于体验版状态。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*4 },
-    { id: 'of-china', category: 'romhack', title: "Mario's Trip in China（马里奥中国行）", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Marios-Trip-in-China', tags: ['中国','关卡','移植'], desc: '第二部中国 SM64 改版，作者 LiuZijun 和 Mario104。你将游历中国各地，欣赏美景与灿烂文化，无需花费时间和金钱。由 DogBro 移植。', createdAt: Date.now()-DAY*5 },
-    { id: 'of-mariosturn', category: 'romhack', title: "Now It's Mario's Turn", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Now-Its-Marios-Turn', tags: ['Kaizo','关卡','135星'], desc: '马里奥被迫重玩路易吉和耀西早期关卡的 kaizo-lite 合集，共 135 星。这部被搁置的老改版在关卡编辑大师 LinCrash 的帮助下逐渐复苏。', createdAt: Date.now()-DAY*6 },
-    { id: 'of-slask', category: 'romhack', title: "Slask's Adventure Demo 1.7.1", version: '1.7.1', download: GH+'SM64CoopDX_Mod-Slasks-Adventure-Demo-1.7.1', tags: ['中国','关卡','Demo'], desc: '史上第一部中国 Super Mario 64 改版！许多关卡以中国文化为主题。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*7 },
-    { id: 'of-memphis', category: 'romhack', title: 'SM74EE Memphis Remix', version: 'v1.0', download: GH+'SM64CoopDX_Mod-SM74EE-Memphis-Remix', tags: ['高难度','SM74EE','移植'], desc: '基于 Lugmillord 的 Super Mario 74: Extreme Edition 二次改版，后期难度极高，几乎不是人类能打——而且不只是后期不可行。由 DogBro 移植。', createdAt: Date.now()-DAY*8 },
-    { id: 'of-starroad', category: 'romhack', title: 'Star Road Masters Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-Star_Road_Masters_Challenge', tags: ['Star Road','挑战','Demo'], desc: '以《Super Mario Star Road》为基础创意改编的 ROM hack，风格类似《SM64 Masters Challenge》，加入更多创新平台跳跃设计和剧情元素。目前为 2020 年末旧 Demo 版本。', createdAt: Date.now()-DAY*9 },
-    { id: 'of-releasio', category: 'romhack', title: 'Super Releasio 64', version: 'v1.0', download: GH+'SM64CoopDX_Mod-Super-Releasio-64', tags: ['Toad','硬核','移植'], desc: 'Kaze 打造的改版，玩家操控 Toad，在由 Toad 构成的关卡中聆听 Toad 之歌。Toad 的许多动作会瞬间获得极高速度。由 DogBro 移植。', createdAt: Date.now()-DAY*10 },
-    { id: 'of-cs-toad', category: 'cs', title: 'CS Astronaut Toad（宇航员奇诺比奥）', version: 'v1.0', download: GH+'SM64CoopDX-Mod-CS_Astronaut_Toad', tags: ['CS','角色','Toad'], desc: '为 sm64coopdx 制作的 CS 模组，宇航员造型的 Toad 角色。', createdAt: Date.now()-DAY*1 },
+    { id: 'of-puzzlebox', category: 'github', title: 'Puzzlebox 64', version: 'v1.0', download: GH+'Puzzlebox-64', tags: ['解谜','关卡','移植'], desc: '中国改版作者 Bramblewood 利用物理与化学知识设计的关卡，需要深入思考才能通关。zmzmka 修复了 EEP 命名，并将暂停传送改为主地图。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*2 },
+    { id: 'of-normal', category: 'github', title: 'A Normal ROM Hack', version: 'v1.0', download: GH+'SM64CoopDX_Mod-A-NORMAL-ROM-HACK', tags: ['关卡','移植'], desc: 'Torbi 制作的常规 ROM Hack，包含森林地图模型（B3313）、SMW 城堡音乐重制、Do the Mario 重混、Koopa 主题金属混音等内容。由 DogBro 移植。', createdAt: Date.now()-DAY*3 },
+    { id: 'of-cup', category: 'github', title: 'C-up Boost Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-C-up-Boost-Challenge', tags: ['挑战','练习','Demo'], desc: '适合新手练习 C-up boost（仰视镜头加速）的改版，目前处于体验版状态。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*4 },
+    { id: 'of-china', category: 'github', title: "Mario's Trip in China（马里奥中国行）", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Marios-Trip-in-China', tags: ['中国','关卡','移植'], desc: '第二部中国 SM64 改版，作者 LiuZijun 和 Mario104。你将游历中国各地，欣赏美景与灿烂文化，无需花费时间和金钱。由 DogBro 移植。', createdAt: Date.now()-DAY*5 },
+    { id: 'of-mariosturn', category: 'github', title: "Now It's Mario's Turn", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Now-Its-Marios-Turn', tags: ['Kaizo','关卡','135星'], desc: '马里奥被迫重玩路易吉和耀西早期关卡的 kaizo-lite 合集，共 135 星。这部被搁置的老改版在关卡编辑大师 LinCrash 的帮助下逐渐复苏。', createdAt: Date.now()-DAY*6 },
+    { id: 'of-slask', category: 'github', title: "Slask's Adventure Demo 1.7.1", version: '1.7.1', download: GH+'SM64CoopDX_Mod-Slasks-Adventure-Demo-1.7.1', tags: ['中国','关卡','Demo'], desc: '史上第一部中国 Super Mario 64 改版！许多关卡以中国文化为主题。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*7 },
+    { id: 'of-memphis', category: 'github', title: 'SM74EE Memphis Remix', version: 'v1.0', download: GH+'SM64CoopDX_Mod-SM74EE-Memphis-Remix', tags: ['高难度','SM74EE','移植'], desc: '基于 Lugmillord 的 Super Mario 74: Extreme Edition 二次改版，后期难度极高，几乎不是人类能打——而且不只是后期不可行。由 DogBro 移植。', createdAt: Date.now()-DAY*8 },
+    { id: 'of-starroad', category: 'github', title: 'Star Road Masters Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-Star_Road_Masters_Challenge', tags: ['Star Road','挑战','Demo'], desc: '以《Super Mario Star Road》为基础创意改编的 ROM hack，风格类似《SM64 Masters Challenge》，加入更多创新平台跳跃设计和剧情元素。目前为 2020 年末旧 Demo 版本。', createdAt: Date.now()-DAY*9 },
+    { id: 'of-releasio', category: 'github', title: 'Super Releasio 64', version: 'v1.0', download: GH+'SM64CoopDX_Mod-Super-Releasio-64', tags: ['Toad','硬核','移植'], desc: 'Kaze 打造的改版，玩家操控 Toad，在由 Toad 构成的关卡中聆听 Toad 之歌。Toad 的许多动作会瞬间获得极高速度。由 DogBro 移植。', createdAt: Date.now()-DAY*10 },
+    { id: 'of-cs-toad', category: 'github', title: 'CS Astronaut Toad（宇航员奇诺比奥）', version: 'v1.0', download: GH+'SM64CoopDX-Mod-CS_Astronaut_Toad', tags: ['CS','角色','Toad'], desc: '为 sm64coopdx 制作的 CS 模组，宇航员造型的 Toad 角色。', createdAt: Date.now()-DAY*1 },
   ];
 
   /* ---------- 状态 ---------- */
@@ -163,7 +213,7 @@
   let activeCategory = 'all', searchQuery = '', sortBy = 'newest';
   let pendingAvatar = null, profileAvatar = null, pendingCover = null;
   let editingModId = null, viewingUserId = null, currentDetailId = null;
-  let draftFiles = [], draftImages = [];
+  let draftFiles = [], draftImages = [], draftLinks = [];
   let loading = true, offline = false;
   let uiLang = 'zh-CN';
 
@@ -273,9 +323,14 @@
         users.push(u); inserted = true;
       }
       for (const m of OFFICIAL_MODS) {
-        if (!mods.find(x => x.id === m.id)) {
+        const existing = mods.find(x => x.id === m.id);
+        if (!existing) {
           const mod = { ...m, files: [], images: [], authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] };
           try { await dbInsert('mods', modToRow(mod)); mods.push(mod); inserted = true; } catch (e) {}
+        } else if (existing.category !== m.category) {
+          // 迁移：把数据库里旧的官方 mod 分类更新到新分类（如 romhack/cs → github）
+          existing.category = m.category;
+          try { await dbUpdate('mods', m.id, { category: m.category }); inserted = true; } catch (e) {}
         }
       }
     } catch (e) { console.warn('官方数据初始化失败', e); }
@@ -313,7 +368,7 @@
     }
     return fallbackHash(salted);
   }
-  function isQQEmail(email) { return /^[A-Za-z0-9._%+-]+@qq\.com$/i.test(email.trim()); }
+  function isValidEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()); }
 
   /* ---------- 弹窗与提示 ---------- */
   function openModal(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
@@ -419,7 +474,7 @@
     const confirm = $('#regConfirm').value;
     $('#registerError').hidden = true;
     if (!name) return showError('#registerError', '请输入昵称');
-    if (!isQQEmail(email)) return showError('#registerError', '请使用有效的 QQ 邮箱（如 123456@qq.com）');
+    if (!isValidEmail(email)) return showError('#registerError', '请输入有效的邮箱地址（如 name@example.com）');
     if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) return showError('#registerError', '该邮箱已注册，请直接登录');
     if (pw.length < 6) return showError('#registerError', '密码至少需要 6 位');
     if (pw !== confirm) return showError('#registerError', '两次输入的密码不一致');
@@ -428,7 +483,7 @@
       id: uid(), name, email, passwordHash: await hashPassword(pw),
       avatar: pendingAvatar || defaultAvatar(name),
       region: '', status: '这位玩家很低调～', country: '', language: uiLang, timezone: 'Asia/Shanghai',
-      emailVerified: true, following: [], isOfficial: false, createdAt: Date.now(),
+      links: [], emailVerified: true, following: [], isOfficial: false, createdAt: Date.now(),
     };
     try { await dbInsert('users', userToRow(user)); }
     catch (err) { return showError('#registerError', '注册失败：' + err.message); }
@@ -573,6 +628,7 @@
     }
     $('#statMods').textContent = mods.length;
     $('#statUsers').textContent = users.filter(u => !u.isOfficial).length;
+    const statCats = $('#statCats'); if (statCats) statCats.textContent = CATEGORIES.length;
   }
   function renderUserArea() {
     if (currentUser) {
@@ -818,6 +874,41 @@
     if (!u) return toast('用户不存在', true);
     viewingUserId = userId; renderUserProfile(); openModal('userModal');
   }
+
+  /* ---------- 搜索玩家 ---------- */
+  function openFindPlayer() {
+    openModal('findPlayerModal');
+    $('#findPlayerInput').value = '';
+    renderFindPlayer('');
+    setTimeout(() => $('#findPlayerInput').focus(), 50);
+  }
+  function renderFindPlayer(query) {
+    const box = $('#findPlayerResults');
+    const q = (query || '').trim().toLowerCase();
+    // 搜玩家本人：昵称/地区/状态匹配；排除官方系统账号
+    let list = users.filter(u => !u.isOfficial);
+    if (q) list = list.filter(u => `${u.name} ${u.region || ''} ${u.status || ''}`.toLowerCase().includes(q));
+    // 有 mod 的排前面，其次粉丝多、名字接近的
+    list.sort((a, b) => {
+      const ma = mods.filter(m => m.authorId === a.id).length;
+      const mb = mods.filter(m => m.authorId === b.id).length;
+      if (ma !== mb) return mb - ma;
+      return a.name.localeCompare(b.name, uiLang);
+    });
+    if (!list.length) {
+      box.innerHTML = `<div class="find-player-empty">🔍 ${escapeHtml(t('find_player_empty'))}</div>`;
+      return;
+    }
+    box.innerHTML = list.map(u => {
+      const cnt = mods.filter(m => m.authorId === u.id).length;
+      const followers = users.filter(x => (x.following || []).includes(u.id)).length;
+      return `<div class="find-player-item" data-find-user="${u.id}" tabindex="0">
+        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+        <div class="fp-main"><strong>${escapeHtml(u.name)}</strong><span>${cnt} ${escapeHtml(t('find_player_count'))} · ${followers} ${escapeHtml(t('find_player_followers'))}</span></div>
+        <span class="fp-arrow">›</span>
+      </div>`;
+    }).join('');
+  }
   function renderUserProfile() {
     const u = getUser(viewingUserId);
     if (!u) return;
@@ -843,6 +934,7 @@
         <span><strong>${followingCount}</strong> 关注中</span>
       </div>
       <div style="text-align:center;margin:18px 0">${btn}</div>
+      ${linksHTML(u)}
       <h3 class="profile-subtitle">📦 TA ${escapeHtml(t('profile_my_mods'))}（${theirMods.length}）</h3>
       <div class="profile-mod-list">
         ${theirMods.length ? theirMods.map(m => {
@@ -853,6 +945,32 @@
           </div>`;
         }).join('') : '<p style="color:var(--muted);text-align:center;padding:16px">TA 还没有发布模组</p>'}
       </div>`;
+  }
+
+  /* ---------- 玩家链接 ---------- */
+  function renderDraftLinks() {
+    const box = $('#profileLinksList');
+    if (!box) return;
+    box.innerHTML = draftLinks.map((lk, i) => `
+      <div class="plink-row" data-link-row="${i}">
+        <input class="plink-label" type="text" value="${escapeHtml(lk.label || '')}" placeholder="${escapeHtml(t('profile_link_label'))}" data-link-label="${i}">
+        <input class="plink-url" type="url" value="${escapeHtml(lk.url || '')}" placeholder="${escapeHtml(t('profile_link_url'))}" data-link-url="${i}">
+        <button type="button" class="icon-btn plink-del" data-link-del="${i}" title="删除">✕</button>
+      </div>`).join('');
+  }
+  function linksHTML(user) {
+    const links = (user.links || []).filter(l => l && l.url);
+    if (!links.length) return '';
+    return `<div class="profile-links">
+      <h3 class="profile-subtitle">🔗 ${escapeHtml(t('profile_links'))}</h3>
+      <div class="profile-links-list">
+        ${links.map(l => {
+          let url = String(l.url).trim();
+          if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+          return `<a class="profile-link-chip" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || url)}</a>`;
+        }).join('')}
+      </div>
+    </div>`;
   }
 
   /* ---------- 个人中心 ---------- */
@@ -886,6 +1004,12 @@
         <div class="form-group"><label for="profileNameInput">${escapeHtml(t('label_name'))}</label><input id="profileNameInput" type="text" value="${escapeHtml(currentUser.name)}" maxlength="24"></div>
         <div class="form-group"><label for="profileRegionInput">📍 ${escapeHtml(t('profile_region'))}</label><input id="profileRegionInput" type="text" value="${escapeHtml(currentUser.region || '')}" placeholder="例如：广东" maxlength="30"></div>
         <div class="form-group"><label for="profileStatusInput">💬 ${escapeHtml(t('profile_status'))}</label><input id="profileStatusInput" type="text" value="${escapeHtml(currentUser.status || '')}" placeholder="想说点什么？" maxlength="60"></div>
+        <div class="form-group">
+          <label>🔗 ${escapeHtml(t('profile_links'))}</label>
+          <small class="field-hint">${escapeHtml(t('profile_links_hint'))}</small>
+          <div id="profileLinksList" class="plink-list"></div>
+          <button type="button" class="btn btn-outline btn-sm" id="profileLinkAdd">${escapeHtml(t('profile_link_add'))}</button>
+        </div>
         <div style="display:flex;gap:10px;justify-content:flex-end">
           <button class="btn btn-ghost" data-profile-cancel>${escapeHtml(t('profile_cancel'))}</button>
           <button class="btn btn-primary" data-profile-save>${escapeHtml(t('profile_save'))}</button>
@@ -905,8 +1029,13 @@
         <span>💬 ${escapeHtml(currentUser.status || t('profile_status'))}</span>
       </div>
       ${formHTML}
+      ${linksHTML(currentUser)}
       <h3 class="profile-subtitle">📦 ${escapeHtml(t('profile_my_mods'))}（${myMods.length}）</h3>
       <div class="profile-mod-list">${listHTML}</div>`;
+    if (editMode) {
+      draftLinks = (currentUser.links || []).map(l => ({ label: l.label || '', url: l.url || '' }));
+      renderDraftLinks();
+    }
     if (editMode && focusField) {
       const el = $(focusField);
       if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
@@ -918,14 +1047,17 @@
     const region = $('#profileRegionInput').value.trim();
     const status = $('#profileStatusInput').value.trim();
     const avatar = profileAvatar || currentUser.avatar;
+    const links = draftLinks
+      .map(l => ({ label: (l.label || '').trim(), url: (l.url || '').trim() }))
+      .filter(l => l.url);
     try {
-      await dbUpdate('users', currentUser.id, { name, region, status, avatar });
+      await dbUpdate('users', currentUser.id, { name, region, status, avatar, links });
       const jobs = [];
       mods.filter(m => m.authorId === currentUser.id).forEach(m => jobs.push(dbUpdate('mods', m.id, { author_name: name, author_avatar: avatar })));
       notifications.filter(n => n.fromUserId === currentUser.id).forEach(n => jobs.push(dbUpdate('notifications', n.id, { from_name: name, from_avatar: avatar })));
       await Promise.all(jobs);
     } catch (e) { toast('保存失败，请重试', true); return; }
-    currentUser.name = name; currentUser.region = region; currentUser.status = status; currentUser.avatar = avatar;
+    currentUser.name = name; currentUser.region = region; currentUser.status = status; currentUser.avatar = avatar; currentUser.links = links;
     mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = avatar; } });
     notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = avatar; } });
     profileAvatar = null; renderAll(); renderProfile(false); toast(t('profile_save') + ' ✓');
@@ -1065,6 +1197,19 @@
 
     $('#searchInput').oninput = e => { searchQuery = e.target.value; renderMods(); };
     $('#sortSelect').onchange = e => { sortBy = e.target.value; renderMods(); };
+    $('#findPlayerBtn').onclick = openFindPlayer;
+    $('#findPlayerInput').oninput = e => renderFindPlayer(e.target.value);
+    $('#findPlayerResults').onclick = e => {
+      const item = e.target.closest('[data-find-user]');
+      if (!item) return;
+      closeModal('findPlayerModal');
+      openUserProfile(item.dataset.findUser);
+    };
+    $('#findPlayerResults').onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      const item = e.target.closest('[data-find-user]');
+      if (item) { closeModal('findPlayerModal'); openUserProfile(item.dataset.findUser); }
+    };
     $('#categoryTabs').onclick = e => {
       const tab = e.target.closest('[data-cat]'); if (!tab) return;
       activeCategory = tab.dataset.cat; renderCategories(); renderMods();
@@ -1134,6 +1279,9 @@
       if (t2.closest('[data-profile-edit-mode]')) { profileAvatar = null; renderProfile(true); }
       if (t2.closest('[data-profile-cancel]')) { profileAvatar = null; renderProfile(false); }
       if (t2.closest('[data-profile-save]')) saveProfile();
+      if (t2.closest('#profileLinkAdd')) { draftLinks.push({ label: '', url: '' }); renderDraftLinks(); }
+      const linkDel = t2.closest('[data-link-del]');
+      if (linkDel) { draftLinks.splice(+linkDel.dataset.linkDel, 1); renderDraftLinks(); }
       const detail = t2.closest('[data-profile-detail]');
       if (detail) openDetail(detail.dataset.profileDetail);
       const edit = t2.closest('[data-profile-edit]');
@@ -1148,6 +1296,12 @@
           if (data) { profileAvatar = data; $('#profileAvatarPreview').src = data; }
         });
       }
+    };
+    $('#profileContent').oninput = e => {
+      const labelEl = e.target.closest('[data-link-label]');
+      if (labelEl) { draftLinks[+labelEl.dataset.linkLabel].label = labelEl.value; return; }
+      const urlEl = e.target.closest('[data-link-url]');
+      if (urlEl) { draftLinks[+urlEl.dataset.linkUrl].url = urlEl.value; return; }
     };
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeAllModals(); $('#userDropdown').hidden = true; } });
   }
