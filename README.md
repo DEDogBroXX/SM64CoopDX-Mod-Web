@@ -2,17 +2,16 @@
 
 一个为 Super Mario 64 Co-op DX 玩家打造的模组分享网站，风格参考 [sm64coopdx.com](https://sm64coopdx.com)。纯静态站点，通过 GitHub Actions 自动部署到 GitHub Pages。
 
-网站:
-https://dedogbroxx.github.io/SM64CoopDX-Mod-Web/index.html
-
 ## 功能
 
 - **注册 / 登录**：注册仅支持 QQ 邮箱（`@qq.com`），密码使用 SHA-256 加盐哈希后存储
 - **自定义头像**：注册和资料编辑时可上传图片，自动居中裁剪为方形
 - **个人中心**：修改昵称、头像，查看和管理自己发布的模组
-- **发布模组**：支持 6 大分类（Mod、Lua 模组、Romhack、Game 模组、CS 模组、动作集模组），可填写版本、简介、下载链接、封面链接和标签
+- **发布模组**：支持 7 大分类（Mod、Lua 模组、Romhack、Game 模组、CS 模组、动作集模组、Flood），可填写版本、简介、下载链接、封面链接和标签
+- **个人菜单**：点头像可编辑资料、地区、状态，查看发布的模组，切换账号、退出登录、注销账号
+- **关注与通知**：可关注其他玩家，对方发布新模组时左上角铃铛会收到提醒
 - **浏览与发现**：分类筛选、关键词搜索、按最新/下载量/点赞/名称排序，模组详情、点赞、下载计数
-- **响应式设计**：适配桌面和手机
+- **响应式设计**：适配桌面和手机，登录后自动隐藏登录/注册按钮
 
 ## 目录结构
 
@@ -53,7 +52,8 @@ https://dedogbroxx.github.io/SM64CoopDX-Mod-Web/index.html
 
 - 数据只存在于当前浏览器，不会同步到服务器或其他设备
 - 清除浏览器数据会导致账号和模组丢失
-- 首次打开会写入 6 条示例模组，方便预览效果
+- 首页初始为空，显示"当前没人发mod在网站:("，发布第一份模组后即可看到内容
+- 关注通知需体验完整流程：注册 A、B 两个账号 → A 关注 B → 用"切换账号"切到 B 发布模组 → 切回 A 即可看到铃铛提醒
 
 如需真正多人共享，可把 `assets/js/app.js` 中的存储层替换为 [Supabase](https://supabase.com)、[Firebase](https://firebase.google.com) 或自建后端 API。用户表结构（`id / name / email / passwordHash / avatar / createdAt`）和模组表结构（`id / authorId / category / title / desc / download / cover / tags / downloads / likes / createdAt`）已经定义好，可直接迁移。
 
