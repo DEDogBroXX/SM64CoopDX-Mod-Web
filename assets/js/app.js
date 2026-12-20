@@ -95,6 +95,10 @@
   }
 
   /* ---------- 存储 ---------- */
+  // 第一版遗留的假作者 id / 名字，一律清除
+  const OLD_FAKE_AUTHORS = ['seed-1','seed-2','seed-3','seed-4','seed-5','seed-6'];
+  const OLD_FAKE_NAMES = ['Agent X','LuaMaster','StarHacker','ActionGuy','CosplayDX','GameChanger'];
+
   function loadData() {
     try { users = JSON.parse(localStorage.getItem(KEYS.users)) || []; } catch { users = []; }
     try { mods  = JSON.parse(localStorage.getItem(KEYS.mods))  || []; } catch { mods = []; }
@@ -104,17 +108,35 @@
       currentUser = sid ? users.find(u => u.id === sid) || null : null;
     } catch { currentUser = null; }
 
-    // 首次加载写入 DEDogBroXX 的官方作品（版本化，避免重复）
-    if (localStorage.getItem(KEYS.seedVersion) !== '1') {
-      if (!users.find(u => u.id === OFFICIAL_USER.id)) users.push({ ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') });
-      OFFICIAL_MODS.forEach(m => {
-        if (!mods.find(x => x.id === m.id)) {
-          mods.push({ ...m, authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] });
-        }
-      });
-      saveUsers(); saveMods();
-      localStorage.setItem(KEYS.seedVersion, '1');
+    let dirty = false;
+
+    // 1) 强制清除旧版示例 mod 和假作者用户（每次加载都执行，清除浏览器里的历史遗留数据）
+    const beforeMods = mods.length;
+    mods = mods.filter(m => {
+      const fake = OLD_FAKE_AUTHORS.includes(m.authorId) || OLD_FAKE_NAMES.includes(m.authorName) || /^seed-\d+$/.test(m.id);
+      return !fake;
+    });
+    if (mods.length !== beforeMods) dirty = true;
+    const beforeUsers = users.length;
+    users = users.filter(u => !OLD_FAKE_AUTHORS.includes(u.id) && !OLD_FAKE_NAMES.includes(u.name));
+    if (users.length !== beforeUsers) dirty = true;
+
+    // 2) 确保官方账号存在
+    if (!users.find(u => u.id === OFFICIAL_USER.id)) {
+      users.push({ ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') });
+      dirty = true;
     }
+
+    // 3) 确保官方作品齐全（按 id 补齐，不覆盖用户自己改过的）
+    OFFICIAL_MODS.forEach(m => {
+      if (!mods.find(x => x.id === m.id)) {
+        mods.push({ ...m, authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] });
+        dirty = true;
+      }
+    });
+
+    if (dirty) { saveUsers(); saveMods(); }
+    localStorage.setItem(KEYS.seedVersion, '2');
   }
   function saveUsers()  { localStorage.setItem(KEYS.users, JSON.stringify(users)); }
   function saveMods()   { localStorage.setItem(KEYS.mods,  JSON.stringify(mods)); }
