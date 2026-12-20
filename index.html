@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=7">
+  <link rel="stylesheet" href="assets/css/style.css?v=13">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
 </head>
 <body>
@@ -22,6 +22,7 @@
       </a>
 
       <nav class="nav-links" aria-label="主导航">
+        <a href="#install" data-i18n="nav_install">安装</a>
         <a href="#explore" class="active" data-i18n="nav_explore">探索</a>
         <a href="#categories" data-i18n="nav_categories">分类</a>
         <a href="#about" data-i18n="nav_about">关于</a>
@@ -94,7 +95,7 @@
         <div class="hero-stats">
           <div><strong id="statMods">0</strong><span data-i18n="stat_mods">个模组</span></div>
           <div><strong id="statUsers">0</strong><span data-i18n="stat_players">位玩家</span></div>
-          <div><strong>7</strong><span data-i18n="stat_categories">大分类</span></div>
+          <div><strong id="statCats">12</strong><span data-i18n="stat_categories">大分类</span></div>
         </div>
       </div>
       <div class="hero-art" aria-hidden="true">
@@ -108,6 +109,42 @@
 
   <!-- ===== 主内容 ===== -->
   <main>
+    <!-- 安装教程区 -->
+    <section id="install" class="section install-section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2>📥 <span data-i18n="install_title">如何安装 sm64coopdx</span></h2>
+            <p class="section-subtitle" data-i18n="install_sub">选择适合你设备的版本，下载安装后即可游玩联机模组</p>
+          </div>
+        </div>
+        <div class="install-grid">
+          <a class="install-card" href="https://github.com/ManIsCat2/sm64coopdx/releases" target="_blank" rel="noopener noreferrer">
+            <div class="install-icon">🤖</div>
+            <span class="install-tag" data-i18n="install_original">原版</span>
+            <h3 data-i18n="install_android">原版 Android 版</h3>
+            <p>ManIsCat2 / sm64coopdx</p>
+            <span class="install-btn">📲 <span data-i18n="install_download">前往下载</span></span>
+          </a>
+          <a class="install-card" href="https://github.com/coop-deluxe/sm64coopdx/releases" target="_blank" rel="noopener noreferrer">
+            <div class="install-icon">💻</div>
+            <span class="install-tag" data-i18n="install_original">原版</span>
+            <h3 data-i18n="install_pc">原版 PC 版</h3>
+            <p>coop-deluxe / sm64coopdx</p>
+            <span class="install-btn">💾 <span data-i18n="install_download">前往下载</span></span>
+          </a>
+          <a class="install-card install-card-cn" href="https://github.com/Shangshanruo666/sm64coopdx-pack/releases" target="_blank" rel="noopener noreferrer">
+            <div class="install-icon">🇨🇳</div>
+            <span class="install-tag install-tag-cn" data-i18n="install_cn">汉化版（Android & PC）</span>
+            <h3 data-i18n="install_cn">汉化版（Android & PC）</h3>
+            <p>Shangshanruo666 / sm64coopdx-pack</p>
+            <span class="install-btn">📦 <span data-i18n="install_download">前往下载</span></span>
+          </a>
+        </div>
+        <p class="install-note">💡 <span data-i18n="install_note">下载后按页面说明安装即可；遇到问题可到社区交流。</span></p>
+      </div>
+    </section>
+
     <!-- 探索区 -->
     <section id="explore" class="section">
       <div class="container">
@@ -116,14 +153,17 @@
             <h2 data-i18n="explore_title">探索模组</h2>
             <p class="section-subtitle" data-i18n="explore_sub">浏览社区最新发布的作品</p>
           </div>
-          <div class="sort-wrap">
-            <label for="sortSelect" data-i18n="sort">排序</label>
-            <select id="sortSelect">
-              <option value="newest" data-i18n="sort_newest">最新发布</option>
-              <option value="popular" data-i18n="sort_popular">最多下载</option>
-              <option value="liked" data-i18n="sort_liked">最多点赞</option>
-              <option value="name" data-i18n="sort_name">名称 A-Z</option>
-            </select>
+          <div class="explore-tools">
+            <button id="findPlayerBtn" class="btn btn-outline btn-sm">👥 <span data-i18n="find_player">搜玩家</span></button>
+            <div class="sort-wrap">
+              <label for="sortSelect" data-i18n="sort">排序</label>
+              <select id="sortSelect">
+                <option value="newest" data-i18n="sort_newest">最新发布</option>
+                <option value="popular" data-i18n="sort_popular">最多下载</option>
+                <option value="liked" data-i18n="sort_liked">最多点赞</option>
+                <option value="name" data-i18n="sort_name">名称 A-Z</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -189,8 +229,8 @@
       <!-- 登录表单 -->
       <form id="loginForm" class="auth-form">
         <div class="form-group">
-          <label for="loginEmail" data-i18n="label_email">QQ 邮箱</label>
-          <input id="loginEmail" type="email" placeholder="你的QQ号@qq.com" required>
+          <label for="loginEmail" data-i18n="label_email">邮箱</label>
+          <input id="loginEmail" type="email" placeholder="name@example.com" required>
         </div>
         <div class="form-group">
           <label for="loginPassword" data-i18n="label_password">密码</label>
@@ -219,9 +259,9 @@
           <input id="regName" type="text" data-i18n-ph="name_ph" placeholder="想叫什么名字？" required maxlength="24">
         </div>
         <div class="form-group">
-          <label for="regEmail" data-i18n="label_email">QQ 邮箱</label>
-          <input id="regEmail" type="email" placeholder="你的QQ号@qq.com" required>
-          <small class="field-hint" data-i18n="reg_email_hint">仅支持 @qq.com 邮箱</small>
+          <label for="regEmail" data-i18n="label_email">邮箱</label>
+          <input id="regEmail" type="email" placeholder="name@example.com" required>
+          <small class="field-hint" data-i18n="reg_email_hint">支持 QQ、163、Gmail 等任意邮箱</small>
         </div>
         <div class="form-group">
           <label for="regPassword" data-i18n="label_password">密码</label>
@@ -265,7 +305,7 @@
         <div class="form-group">
           <label for="pubDesc"><span data-i18n="pub_desc">简介</span> <span class="req">*</span></label>
           <textarea id="pubDesc" rows="6" placeholder="介绍一下你的模组有什么特色..." required></textarea>
-          <small class="field-hint"><span id="pubDescCount">0</span> · <span data-i18n="pub_desc_hint">最多可写 1000000 字</span></small>
+          <small class="field-hint"><span id="pubDescCount">0</span> · <span data-i18n="pub_desc_hint">字数无上限，想写多少写多少</span></small>
         </div>
 
         <!-- 下载资源：多链接 + 多文件 -->
@@ -303,6 +343,18 @@
             <button type="button" id="addImageBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_image">＋ 添加图片</button>
             <input id="pubImageInput" type="file" accept="image/*" multiple hidden>
           </div>
+        </div>
+
+        <!-- 视频展示：多段视频（上传或链接） -->
+        <div class="form-group">
+          <label data-i18n="pub_videos">视频展示（可多个）</label>
+          <div id="videoList" class="dynamic-list"></div>
+          <div class="add-row">
+            <button type="button" id="addVideoBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_video">＋ 上传视频</button>
+            <button type="button" id="addVideoLinkBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_video_link">＋ 添加视频链接</button>
+            <input id="pubVideoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" multiple hidden>
+          </div>
+          <small class="field-hint" data-i18n="pub_video_hint">支持上传 MP4/WebM（单个 ≤ 50MB），或填写 B 站 / YouTube / 视频直链</small>
         </div>
 
         <div class="form-group">
@@ -355,6 +407,22 @@
     </div>
   </div>
 
+  <!-- ===== 搜索玩家弹窗 ===== -->
+  <div id="findPlayerModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="find_player_title">搜索玩家</h2>
+        <p data-i18n="find_player_hint">输入昵称找到玩家，点进主页查看他发布的模组</p>
+      </div>
+      <div class="find-player-box">
+        <input id="findPlayerInput" type="search" data-i18n-ph="find_player_ph" placeholder="输入玩家昵称..." autocomplete="off">
+        <div id="findPlayerResults" class="find-player-results"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== 设置弹窗 ===== -->
   <div id="settingsModal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
@@ -390,7 +458,7 @@
   <!-- 提示条 -->
   <div id="toast" class="toast" hidden></div>
 
-  <script src="assets/js/i18n.js?v=7"></script>
-  <script src="assets/js/app.js?v=7"></script>
+  <script src="assets/js/i18n.js?v=13"></script>
+  <script src="assets/js/app.js?v=13"></script>
 </body>
 </html>
