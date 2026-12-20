@@ -103,7 +103,7 @@
     return {
       id: r.id, category: r.category, title: r.title, version: r.version || '',
       download: r.download || '', cover: r.cover || '', tags: r.tags || [], desc: r.description || '',
-      files: r.files || [], images: r.images || [],
+      files: r.files || [], images: r.images || [], videos: r.videos || [],
       authorId: r.author_id, authorName: r.author_name, authorAvatar: r.author_avatar || '',
       downloads: r.downloads || 0, likes: r.likes || 0, likedBy: r.liked_by || [],
       createdAt: r.created_at || Date.now(), updatedAt: r.updated_at || 0,
@@ -113,7 +113,7 @@
     return {
       id: m.id, category: m.category, title: m.title, version: m.version || '',
       download: m.download || '', cover: m.cover || '', tags: m.tags || [], description: m.desc || '',
-      files: m.files || [], images: m.images || [],
+      files: m.files || [], images: m.images || [], videos: m.videos || [],
       author_id: m.authorId, author_name: m.authorName, author_avatar: m.authorAvatar || '',
       downloads: m.downloads || 0, likes: m.likes || 0, liked_by: m.likedBy || [],
       created_at: m.createdAt || Date.now(), updated_at: m.updatedAt || 0,
@@ -213,7 +213,7 @@
   let activeCategory = 'all', searchQuery = '', sortBy = 'newest';
   let pendingAvatar = null, profileAvatar = null, pendingCover = null;
   let editingModId = null, viewingUserId = null, currentDetailId = null;
-  let draftFiles = [], draftImages = [], draftLinks = [];
+  let draftFiles = [], draftImages = [], draftLinks = [], draftVideos = [];
   let loading = true, offline = false;
   let uiLang = 'zh-CN';
 
@@ -466,6 +466,14 @@
     $('#loginError').hidden = true;
     $('#registerError').hidden = true;
   }
+  // 从数据库重新拉取用户列表（避免本地列表为空/过期时误判"账号不存在"或重复注册）
+  async function refreshUsersFromDB() {
+    try {
+      const rows = await dbFetchAll('users');
+      if (Array.isArray(rows) && rows.length) { users = rows.map(rowToUser); return true; }
+    } catch (e) {}
+    return false;
+  }
   async function handleRegister(e) {
     e.preventDefault();
     const name = $('#regName').value.trim();
@@ -475,9 +483,11 @@
     $('#registerError').hidden = true;
     if (!name) return showError('#registerError', '请输入昵称');
     if (!isValidEmail(email)) return showError('#registerError', '请输入有效的邮箱地址（如 name@example.com）');
-    if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) return showError('#registerError', '该邮箱已注册，请直接登录');
     if (pw.length < 6) return showError('#registerError', '密码至少需要 6 位');
     if (pw !== confirm) return showError('#registerError', '两次输入的密码不一致');
+    // 注册前先同步最新用户，防止本地列表为空/过期造成重复注册
+    await refreshUsersFromDB();
+    if (users.some(u => (u.email || '').toLowerCase() === email.toLowerCase())) return showError('#registerError', '该邮箱已注册，请直接登录');
 
     const user = {
       id: uid(), name, email, passwordHash: await hashPassword(pw),
@@ -500,13 +510,21 @@
     const email = $('#loginEmail').value.trim();
     const pw = $('#loginPassword').value;
     $('#loginError').hidden = true;
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (!user) return showError('#loginError', '账号不存在，请先注册');
-    if (user.passwordHash !== await hashPassword(pw)) return showError('#loginError', '密码错误，请重试');
-    currentUser = user; saveSession();
+    const sameEmail = u => (u.email || '').toLowerCase() === email.toLowerCase();
+    let user = users.find(sameEmail);
+    if (!user) { await refreshUsersFromDB(); user = users.find(sameEmail); }
+    if (!user) return showError('#loginError', '账号不存在，请检查邮箱是否填对，或先注册');
+    const hash = await hashPassword(pw);
+    // 同邮箱可能存在多个账号（历史重复注册），按密码哈希匹配能登录的那一个
+    let ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
+    if (!ok && await refreshUsersFromDB()) {
+      ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
+    }
+    if (!ok) return showError('#loginError', '密码错误，请重试');
+    currentUser = ok; saveSession();
     $('#loginForm').reset(); closeAllModals();
     applyI18n(); renderAll();
-    toast('欢迎回来，' + user.name + '！');
+    toast('欢迎回来，' + ok.name + '！');
   }
   function handleLogout() {
     currentUser = null; saveSession();
@@ -645,7 +663,47 @@
   }
 
   /* ---------- 发布 / 编辑模组 ---------- */
-  function resetDraft() { draftFiles = []; draftImages = []; pendingCover = null; }
+  function resetDraft() { draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; }
+  function renderDraftVideos() {
+    $('#videoList').innerHTML = draftVideos.map((v, i) => `
+      <div class="dynamic-item">
+        <span class="di-icon">${v.type === 'file' ? '🎞️' : '🎬'}</span>
+        <span class="di-name" title="${escapeHtml(v.name || v.url)}">${escapeHtml(v.name || v.url)}</span>
+        ${v.uploading ? '<span class="di-up">上传中…</span>' : ''}
+        <button type="button" class="di-del" data-del-video="${i}">×</button>
+      </div>`).join('');
+  }
+  function addVideoLinkRow() {
+    const url = prompt('请输入视频链接（B站 / YouTube / mp4 直链等，https:// 开头）：');
+    if (!url) return;
+    const clean = url.trim();
+    if (!/^https?:\/\//i.test(clean)) return toast('链接需以 http:// 或 https:// 开头', true);
+    draftVideos.push({ type: 'link', name: clean, url: clean });
+    renderDraftVideos();
+  }
+  async function addVideos(files) {
+    const MAX = 50 * 1024 * 1024; // Supabase 免费版单文件约 50MB 上限
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('video/')) continue;
+      if (file.size > MAX) {
+        toast('「' + file.name + '」超过 50MB，请改用视频链接（如 B 站 / 直链）', true);
+        continue;
+      }
+      const item = { type: 'file', name: file.name, url: '', uploading: true };
+      draftVideos.push(item); renderDraftVideos();
+      const path = 'mod-videos/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_');
+      const url = await uploadFile(path, file);
+      item.uploading = false;
+      if (url) { item.url = url; }
+      else {
+        // 上传失败 → 回退为外链，让用户输入
+        const link = prompt('视频「' + file.name + '」上传失败（可能未创建 mod-videos 存储桶或文件过大），请贴视频外链（留空则跳过）：');
+        if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
+        else { draftVideos = draftVideos.filter(x => x !== item); }
+      }
+      renderDraftVideos();
+    }
+  }
   function renderDraftFiles() {
     $('#downloadList').innerHTML = draftFiles.map((f, i) => `
       <div class="dynamic-item">
@@ -716,7 +774,7 @@
     } else {
       $$('#pubCategory option').forEach((o, i) => { if (i > 0) o.textContent = CATEGORIES[i-1].icon + ' ' + catName(CATEGORIES[i-1]); });
     }
-    renderDraftFiles(); renderDraftImages();
+    renderDraftFiles(); renderDraftImages(); renderDraftVideos();
     $('#pubCoverPreview').src = ''; $('#pubCoverPreview').classList.remove('has-cover');
     if (mod) {
       $('.modal-head h2').textContent = t('detail_edit');
@@ -731,7 +789,8 @@
       draftFiles = (mod.files || []).slice();
       if (mod.download && !draftFiles.find(f => f.url === mod.download)) draftFiles.unshift({ type:'link', name: mod.download, url: mod.download });
       draftImages = (mod.images || []).slice();
-      renderDraftFiles(); renderDraftImages();
+      draftVideos = (mod.videos || []).filter(Boolean).map(v => typeof v === 'string' ? { type: 'link', name: v, url: v } : { ...v });
+      renderDraftFiles(); renderDraftImages(); renderDraftVideos();
       form.querySelector('button[type=submit]').textContent = t('pub_save');
     } else {
       $('.modal-head h2').textContent = t('pub_title');
@@ -752,7 +811,10 @@
     if (!title) return showError('#publishError', '请输入模组名称');
     if (!desc) return showError('#publishError', '请输入模组简介');
     if (draftFiles.some(f => f.uploading)) return showError('#publishError', '文件还在上传中，请稍候');
+    if (draftVideos.some(v => v.uploading)) return showError('#publishError', '视频还在上传中，请稍候');
     const validFiles = draftFiles.filter(f => f.url);
+    const validVideos = draftVideos.filter(v => v && v.url && /^https?:\/\//i.test(v.url))
+      .map(v => ({ type: v.type === 'file' ? 'file' : 'link', name: v.name || '', url: v.url }));
     const primaryDownload = validFiles[0] ? validFiles[0].url : '';
     let cover = coverInput;
     if (pendingCover) {
@@ -763,16 +825,18 @@
     const version = $('#pubVersion').value.trim();
     const data = {
       category, title, desc, cover, tags, version,
-      files: validFiles, images: draftImages.filter(Boolean), download: primaryDownload,
+      files: validFiles, images: draftImages.filter(Boolean), videos: validVideos, download: primaryDownload,
     };
+    let videosDropped = false;
     if (editingModId) {
       const mod = mods.find(m => m.id === editingModId);
       if (mod && mod.authorId === currentUser.id) {
-        const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, updated_at: Date.now() };
-        try { await dbUpdate('mods', mod.id, patch); }
+        const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, videos: validVideos, updated_at: Date.now() };
+        try { videosDropped = !(await dbSaveMod('update', mod.id, patch, validVideos.length)); }
         catch (err) { return showError('#publishError', '保存失败：' + err.message); }
         Object.assign(mod, data, { updatedAt: Date.now() });
-        toast(t('pub_save') + ' ✓');
+        if (videosDropped) mod.videos = [];
+        toast(t('pub_save') + (videosDropped ? '（视频未保存：请先执行 supabase-upgrade-v4.sql）' : ' ✓'), videosDropped);
       }
     } else {
       const newMod = {
@@ -780,13 +844,33 @@
         authorId: currentUser.id, authorName: currentUser.name, authorAvatar: currentUser.avatar,
         downloads: 0, likes: 0, likedBy: [], createdAt: Date.now(),
       };
-      try { await dbInsert('mods', modToRow(newMod)); }
+      try { videosDropped = !(await dbSaveMod('insert', null, modToRow(newMod), validVideos.length)); }
       catch (err) { return showError('#publishError', '发布失败：' + err.message); }
+      if (videosDropped) newMod.videos = [];
       mods.unshift(newMod);
       await pushNotificationsForFollowers(newMod);
-      toast('模组发布成功！已关注你的玩家会收到通知');
+      toast(videosDropped ? '模组已发布，但视频未保存：请先在 Supabase 执行 supabase-upgrade-v4.sql' : '模组发布成功！已关注你的玩家会收到通知', videosDropped);
     }
     closeModal('publishModal'); renderAll();
+  }
+  // 保存 mod 行；若数据库还没有 videos 字段（未执行 v4 SQL），自动去掉 videos 重试，避免整条发布失败
+  // 返回 true 表示视频字段已保存到数据库
+  async function dbSaveMod(action, id, row, videoCount) {
+    try {
+      if (action === 'insert') await dbInsert('mods', row);
+      else await dbUpdate('mods', id, row);
+      return true;
+    } catch (err) {
+      const msg = String(err && err.message || '');
+      const hasVideosCol = Object.prototype.hasOwnProperty.call(row, 'videos');
+      if (hasVideosCol && /videos/i.test(msg)) {
+        const { videos, ...rest } = row;
+        if (action === 'insert') await dbInsert('mods', rest);
+        else await dbUpdate('mods', id, rest);
+        return videoCount === 0; // 无视频时不算丢数据
+      }
+      throw err;
+    }
   }
   async function deleteMod(id) {
     const mod = mods.find(m => m.id === id);
@@ -811,6 +895,24 @@
       return `<a class="btn btn-primary" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" data-download="${m.id}">${label}</a>`;
     }).join('');
   }
+  // 视频渲染：B站 / YouTube 用内嵌播放器，直链/上传文件用 <video>，其余显示为跳转卡片
+  function videoHTML(v) {
+    const url = typeof v === 'string' ? v : (v && v.url) || '';
+    const name = typeof v === 'string' ? '' : (v && v.name) || '';
+    if (!/^https?:\/\//i.test(url)) return '';
+    const bv = url.match(/bilibili\.com\/video\/(BV[0-9A-Za-z]+)/i);
+    if (bv) {
+      return `<div class="video-frame"><iframe src="https://player.bilibili.com/player.html?bvid=${bv[1]}&autoplay=0" title="Bilibili 视频" scrolling="no" frameborder="0" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
+    }
+    const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
+    if (yt) {
+      return `<div class="video-frame"><iframe src="https://www.youtube.com/embed/${yt[1]}" title="YouTube 视频" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
+    }
+    if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url) || /\/storage\/v1\/object\/public\/mod-videos\//i.test(url)) {
+      return `<div class="video-frame"><video src="${escapeHtml(url)}" controls preload="metadata" playsinline></video></div>`;
+    }
+    return `<a class="video-link-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span class="vl-icon">🎬</span><span class="vl-info"><strong>${escapeHtml(name || '视频链接')}</strong><small>${escapeHtml(url)}</small></span><span class="vl-go">↗</span></a>`;
+  }
   function openDetail(id) {
     const m = mods.find(x => x.id === id);
     if (!m) return;
@@ -819,6 +921,7 @@
     const tags = (m.tags || []).map(t2 => `<span class="mod-tag">#${escapeHtml(t2)}</span>`).join('');
     const liked = isLiked(m);
     const images = (m.images || []).filter(Boolean);
+    const videos = (m.videos || []).filter(Boolean).map(videoHTML).filter(Boolean);
     $('#detailContent').innerHTML = `
       <div class="detail-cover" style="--cover-bg:${cat.bg}">${coverHTML(m)}</div>
       <div class="detail-header">
@@ -840,6 +943,7 @@
       <div class="detail-section"><h3>📝 ${escapeHtml(t('detail_desc'))}</h3><div class="detail-desc-text">${escapeHtml(m.desc).replace(/\n/g,'<br>')}</div></div>
       ${tags ? `<div class="detail-section"><h3>🏷️ ${escapeHtml(t('detail_tags'))}</h3><div class="mod-tags">${tags}</div></div>` : ''}
       ${images.length ? `<div class="detail-section"><h3>🖼️ ${escapeHtml(t('detail_images'))}</h3><div class="detail-gallery">${images.map(src => `<img src="${escapeHtml(src)}" alt="展示图" loading="lazy">`).join('')}</div></div>` : ''}
+      ${videos.length ? `<div class="detail-section"><h3>🎬 ${escapeHtml(t('detail_videos'))}（${videos.length}）</h3><div class="detail-video-grid">${videos.join('')}</div></div>` : ''}
       <div class="detail-section"><h3>⬇️ ${escapeHtml(t('detail_files'))}</h3><div class="detail-downloads">${downloadButtonsHTML(m)}</div></div>
       <div class="detail-actions">
         <button class="btn btn-outline ${liked ? 'liked' : ''}" data-like="${m.id}" style="${liked ? 'border-color:var(--red);color:var(--red)' : ''}">${liked ? '❤️ ' + escapeHtml(t('detail_liked')) : '🤍 ' + escapeHtml(t('detail_like'))}</button>
@@ -1197,19 +1301,21 @@
 
     $('#searchInput').oninput = e => { searchQuery = e.target.value; renderMods(); };
     $('#sortSelect').onchange = e => { sortBy = e.target.value; renderMods(); };
-    $('#findPlayerBtn').onclick = openFindPlayer;
-    $('#findPlayerInput').oninput = e => renderFindPlayer(e.target.value);
-    $('#findPlayerResults').onclick = e => {
-      const item = e.target.closest('[data-find-user]');
-      if (!item) return;
-      closeModal('findPlayerModal');
-      openUserProfile(item.dataset.findUser);
-    };
-    $('#findPlayerResults').onkeydown = e => {
-      if (e.key !== 'Enter') return;
-      const item = e.target.closest('[data-find-user]');
-      if (item) { closeModal('findPlayerModal'); openUserProfile(item.dataset.findUser); }
-    };
+    if ($('#findPlayerBtn')) {
+      $('#findPlayerBtn').onclick = openFindPlayer;
+      $('#findPlayerInput').oninput = e => renderFindPlayer(e.target.value);
+      $('#findPlayerResults').onclick = e => {
+        const item = e.target.closest('[data-find-user]');
+        if (!item) return;
+        closeModal('findPlayerModal');
+        openUserProfile(item.dataset.findUser);
+      };
+      $('#findPlayerResults').onkeydown = e => {
+        if (e.key !== 'Enter') return;
+        const item = e.target.closest('[data-find-user]');
+        if (item) { closeModal('findPlayerModal'); openUserProfile(item.dataset.findUser); }
+      };
+    }
     $('#categoryTabs').onclick = e => {
       const tab = e.target.closest('[data-cat]'); if (!tab) return;
       activeCategory = tab.dataset.cat; renderCategories(); renderMods();
@@ -1243,6 +1349,15 @@
       const del = e.target.closest('[data-del-img]');
       if (del) { draftImages.splice(+del.dataset.delImg, 1); renderDraftImages(); }
     };
+    if ($('#addVideoBtn')) {
+      $('#addVideoBtn').onclick = () => $('#pubVideoInput').click();
+      $('#pubVideoInput').onchange = e => { addVideos(e.target.files); e.target.value = ''; };
+      $('#addVideoLinkBtn').onclick = addVideoLinkRow;
+      $('#videoList').onclick = e => {
+        const del = e.target.closest('[data-del-video]');
+        if (del) { draftVideos.splice(+del.dataset.delVideo, 1); renderDraftVideos(); }
+      };
+    }
     $('#pubCoverFile').onchange = e => {
       resizeImage(e.target.files[0], 480, data => {
         pendingCover = data;
@@ -1309,9 +1424,11 @@
   /* ---------- 初始化 ---------- */
   async function init() {
     applyI18n();
-    bindEvents();
+    try { bindEvents(); }
+    catch (e) { console.error('事件绑定异常（请确认 index.html 与 app.js 版本一致）', e); }
     renderAll();
-    await loadData();
+    try { await loadData(); }
+    catch (e) { console.error('数据加载异常', e); offline = true; }
     applyI18n();
     loading = false;
     renderAll();
