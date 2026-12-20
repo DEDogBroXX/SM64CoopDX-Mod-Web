@@ -1222,24 +1222,70 @@
   }
 
   /* ---------- 切换账号 ---------- */
+  // 邮箱脱敏：避免把全站用户的完整邮箱暴露给任何打开页面的人
+  function maskEmail(email) {
+    const e = String(email || '');
+    const at = e.indexOf('@');
+    if (at <= 1) return e ? '***' : '';
+    const name = e.slice(0, at), domain = e.slice(at);
+    return name.charAt(0) + '***' + name.charAt(name.length - 1) + domain;
+  }
+  let pendingSwitchUserId = null;
   function openSwitchAccount() {
     const switchable = users.filter(u => !u.isOfficial);
     if (!switchable.length) return toast('还没有注册账号', true);
+    pendingSwitchUserId = null;
+    $('#switchList').hidden = false;
+    $('#switchVerify').hidden = true;
+    $('#switchVerifyError').hidden = true;
+    $('#switchVerifyPw').value = '';
     $('#switchList').innerHTML = switchable.map(u => `
       <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-switch-user="${u.id}">
         <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
-        <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(u.email)}</small></span>
+        <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(maskEmail(u.email))}</small></span>
         ${currentUser && u.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
       </button>`).join('');
     openModal('switchModal');
   }
-  function switchToAccount(userId) {
+  // 点击账号：进入密码验证步骤，绝不直接切换（防止任意人一键冒充他人账号）
+  function beginSwitch(userId) {
     const u = getUser(userId);
     if (!u) return;
-    currentUser = u; saveSession();
-    uiLang = u.language || 'zh-CN'; applyI18n();
+    if (currentUser && u.id === currentUser.id) return toast('当前已是该账号');
+    pendingSwitchUserId = userId;
+    $('#switchList').hidden = true;
+    $('#switchVerify').hidden = false;
+    $('#switchVerifyError').hidden = true;
+    $('#switchVerifyPw').value = '';
+    $('#switchVerifyHint').textContent = '请输入「' + u.name + '」的密码以确认身份';
+    setTimeout(() => { const el = $('#switchVerifyPw'); if (el) el.focus(); }, 50);
+  }
+  function cancelSwitch() {
+    pendingSwitchUserId = null;
+    $('#switchVerify').hidden = true;
+    $('#switchList').hidden = false;
+    $('#switchVerifyPw').value = '';
+    $('#switchVerifyError').hidden = true;
+  }
+  // 确认切换：必须校验目标账号密码哈希，验证通过才写入 session
+  async function switchToAccount() {
+    const u = pendingSwitchUserId ? getUser(pendingSwitchUserId) : null;
+    if (!u) return;
+    const pw = $('#switchVerifyPw').value;
+    $('#switchVerifyError').hidden = true;
+    if (!pw) return showError('#switchVerifyError', '请输入密码');
+    // 拉取最新用户，避免使用过期的哈希校验
+    await refreshUsersFromDB();
+    const fresh = getUser(u.id) || u;
+    const hash = await hashPassword(pw);
+    if (!fresh.passwordHash || fresh.passwordHash !== hash) {
+      return showError('#switchVerifyError', '密码错误，无法切换账号');
+    }
+    currentUser = fresh; saveSession();
+    uiLang = fresh.language || 'zh-CN'; applyI18n();
+    pendingSwitchUserId = null;
     closeAllModals(); renderAll();
-    toast('已切换到：' + u.name);
+    toast('已切换到：' + fresh.name);
   }
 
   /* ---------- 事件绑定 ---------- */
@@ -1386,8 +1432,11 @@
     };
     $('#switchList').onclick = e => {
       const item = e.target.closest('[data-switch-user]');
-      if (item) switchToAccount(item.dataset.switchUser);
+      if (item) beginSwitch(item.dataset.switchUser);
     };
+    $('#switchVerifyBtn').onclick = switchToAccount;
+    $('#switchVerifyCancel').onclick = cancelSwitch;
+    $('#switchVerifyPw').addEventListener('keydown', e => { if (e.key === 'Enter') switchToAccount(); });
     $('#settingsSaveBtn').onclick = saveSettings;
     $('#profileContent').onclick = e => {
       const t2 = e.target;
