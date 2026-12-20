@@ -175,7 +175,7 @@
     joke:'Joke', resources:'Resources', hanhua:'Chinese Localization', utility:'Tools & Utility',
     github:'GitHub', gamebanana:'GameBanana', coopdx:'sm64coopdx.com', othersite:'Other Sites',
   };
-  const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang' };
+  const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang', known: 'sm64mods_known_accounts' };
   const COUNTRIES = ['CN','US','JP','KR','GB','DE','FR','ES','IT','BR','RU','NL','CZ','PL','OTHER'];
   const TIMEZONES = [
     ['Asia/Shanghai','tz_Beijing'], ['Asia/Tokyo','tz_Tokyo'], ['Asia/Seoul','tz_Seoul'],
@@ -345,6 +345,19 @@
     if (currentUser) localStorage.setItem(KEYS.session, currentUser.id);
     else localStorage.removeItem(KEYS.session);
   }
+  // 只记住「本机登录过」的账号，切换账号时不暴露全站用户
+  function readKnownAccounts() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(KEYS.known) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function rememberAccount(user) {
+    if (!user || user.isOfficial || !user.id) return;
+    const list = readKnownAccounts().filter(x => x.id !== user.id);
+    list.unshift({ id: user.id, name: user.name, avatar: user.avatar || '', email: user.email || '', lastUsed: Date.now() });
+    try { localStorage.setItem(KEYS.known, JSON.stringify(list.slice(0, 20))); } catch (e) {}
+  }
 
   /* ---------- 密码哈希 ---------- */
   function fallbackHash(str) {
@@ -497,7 +510,7 @@
     };
     try { await dbInsert('users', userToRow(user)); }
     catch (err) { return showError('#registerError', '注册失败：' + err.message); }
-    users.push(user); currentUser = user; saveSession();
+    users.push(user); currentUser = user; saveSession(); rememberAccount(user);
     pendingAvatar = null;
     $('#regAvatar').value = ''; $('#regAvatarPreview').src = '';
     $('#regAvatarPreview').classList.remove('has-avatar');
@@ -521,7 +534,7 @@
       ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
     }
     if (!ok) return showError('#loginError', '密码错误，请重试');
-    currentUser = ok; saveSession();
+    currentUser = ok; saveSession(); rememberAccount(ok);
     $('#loginForm').reset(); closeAllModals();
     applyI18n(); renderAll();
     toast('欢迎回来，' + ok.name + '！');
@@ -1231,33 +1244,46 @@
     return name.charAt(0) + '***' + name.charAt(name.length - 1) + domain;
   }
   let pendingSwitchUserId = null;
+  function renderSwitchList(query = '') {
+    const known = readKnownAccounts();
+    const q = query.trim().toLowerCase();
+    const list = known.filter(k => !q || (k.name || '').toLowerCase().includes(q) || (k.email || '').toLowerCase().includes(q));
+    if (!list.length) {
+      $('#switchList').innerHTML = `<div class="switch-empty">${q ? '没有匹配的账号' : '还没有在本机登录过的账号，请先登录一次'}</div>`;
+      return;
+    }
+    $('#switchList').innerHTML = list.map(k => `
+      <button class="switch-item ${currentUser && k.id === currentUser.id ? 'current' : ''}" data-switch-user="${escapeHtml(k.id)}">
+        <img src="${escapeHtml(k.avatar || defaultAvatar(k.name))}" alt="">
+        <span class="switch-info"><strong>${escapeHtml(k.name)}</strong><small>${escapeHtml(maskEmail(k.email))}</small></span>
+        ${currentUser && k.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
+      </button>`).join('');
+  }
   function openSwitchAccount() {
-    const switchable = users.filter(u => !u.isOfficial);
-    if (!switchable.length) return toast('还没有注册账号', true);
+    rememberAccount(currentUser); // 确保当前账号在列表中
     pendingSwitchUserId = null;
     $('#switchList').hidden = false;
     $('#switchVerify').hidden = true;
     $('#switchVerifyError').hidden = true;
     $('#switchVerifyPw').value = '';
-    $('#switchList').innerHTML = switchable.map(u => `
-      <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-switch-user="${u.id}">
-        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
-        <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(maskEmail(u.email))}</small></span>
-        ${currentUser && u.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
-      </button>`).join('');
+    $('#switchSearch').value = '';
+    renderSwitchList();
     openModal('switchModal');
+    setTimeout(() => { const el = $('#switchSearch'); if (el) el.focus(); }, 50);
   }
   // 点击账号：进入密码验证步骤，绝不直接切换（防止任意人一键冒充他人账号）
   function beginSwitch(userId) {
+    const known = readKnownAccounts().find(k => k.id === userId);
     const u = getUser(userId);
-    if (!u) return;
-    if (currentUser && u.id === currentUser.id) return toast('当前已是该账号');
+    if (!known && !u) return;
+    if (currentUser && userId === currentUser.id) return toast('当前已是该账号');
+    if (!u) return toast('该账号数据暂不可用，请稍后重试', true);
     pendingSwitchUserId = userId;
     $('#switchList').hidden = true;
     $('#switchVerify').hidden = false;
     $('#switchVerifyError').hidden = true;
     $('#switchVerifyPw').value = '';
-    $('#switchVerifyHint').textContent = '请输入「' + u.name + '」的密码以确认身份';
+    $('#switchVerifyHint').textContent = '请输入「' + (known?.name || u.name) + '」的密码以确认身份';
     setTimeout(() => { const el = $('#switchVerifyPw'); if (el) el.focus(); }, 50);
   }
   function cancelSwitch() {
@@ -1281,7 +1307,7 @@
     if (!fresh.passwordHash || fresh.passwordHash !== hash) {
       return showError('#switchVerifyError', '密码错误，无法切换账号');
     }
-    currentUser = fresh; saveSession();
+    currentUser = fresh; saveSession(); rememberAccount(fresh);
     uiLang = fresh.language || 'zh-CN'; applyI18n();
     pendingSwitchUserId = null;
     closeAllModals(); renderAll();
@@ -1434,6 +1460,7 @@
       const item = e.target.closest('[data-switch-user]');
       if (item) beginSwitch(item.dataset.switchUser);
     };
+    $('#switchSearch').addEventListener('input', e => renderSwitchList(e.target.value));
     $('#switchVerifyBtn').onclick = switchToAccount;
     $('#switchVerifyCancel').onclick = cancelSwitch;
     $('#switchVerifyPw').addEventListener('keydown', e => { if (e.key === 'Enter') switchToAccount(); });
