@@ -1,9 +1,91 @@
 /* ============================================================
    SM64 Co-op DX Mods — 应用逻辑
-   数据全部保存在浏览器 localStorage（演示用途）
+   数据保存在 Supabase 数据库，所有人共享同一份
    ============================================================ */
 (() => {
   'use strict';
+
+  /* ---------- Supabase 配置 ---------- */
+  const SB = {
+    url: 'https://mkjhdpygjcfqoxufepdx.supabase.co',
+    key: 'sb_publishable_MMxg6As9u3qr6lTpNP-snA_jjjMV6Ng',
+  };
+  function sbHeaders(extra = {}) {
+    return {
+      'apikey': SB.key,
+      'Authorization': 'Bearer ' + SB.key,
+      'Content-Type': 'application/json',
+      ...extra,
+    };
+  }
+  async function sbRequest(path, opts = {}) {
+    const res = await fetch(SB.url + '/rest/v1/' + path, {
+      method: opts.method || 'GET',
+      headers: sbHeaders(opts.headers || {}),
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { const j = await res.json(); msg = j.message || j.hint || j.details || msg; } catch (e) {}
+      throw new Error('数据库请求失败(' + res.status + '): ' + msg);
+    }
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+  const REP = { 'Prefer': 'return=representation' };
+  const dbFetchAll = table => sbRequest(table + '?select=*');
+  const dbInsert = (table, row) => sbRequest(table, { method: 'POST', body: row, headers: REP });
+  const dbUpdate = (table, id, patch) => sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: patch, headers: REP });
+  const dbDelete = (table, id) => sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: REP });
+  const dbDeleteWhere = (table, col, val) => sbRequest(table + '?' + col + '=eq.' + encodeURIComponent(val), { method: 'DELETE', headers: REP });
+
+  /* ---------- 行 <-> 对象 映射 ---------- */
+  function rowToUser(r) {
+    return {
+      id: r.id, name: r.name, email: r.email || '', passwordHash: r.password_hash || '',
+      avatar: r.avatar || defaultAvatar(r.name), region: r.region || '', status: r.status || '',
+      following: r.following || [], isOfficial: !!r.is_official, createdAt: r.created_at || Date.now(),
+    };
+  }
+  function userToRow(u) {
+    return {
+      id: u.id, name: u.name, email: u.email || '', password_hash: u.passwordHash || '',
+      avatar: u.avatar || '', region: u.region || '', status: u.status || '',
+      following: u.following || [], is_official: !!u.isOfficial, created_at: u.createdAt || Date.now(),
+    };
+  }
+  function rowToMod(r) {
+    return {
+      id: r.id, category: r.category, title: r.title, version: r.version || '',
+      download: r.download || '', cover: r.cover || '', tags: r.tags || [], desc: r.description || '',
+      authorId: r.author_id, authorName: r.author_name, authorAvatar: r.author_avatar || '',
+      downloads: r.downloads || 0, likes: r.likes || 0, likedBy: r.liked_by || [],
+      createdAt: r.created_at || Date.now(), updatedAt: r.updated_at || 0,
+    };
+  }
+  function modToRow(m) {
+    return {
+      id: m.id, category: m.category, title: m.title, version: m.version || '',
+      download: m.download || '', cover: m.cover || '', tags: m.tags || [], description: m.desc || '',
+      author_id: m.authorId, author_name: m.authorName, author_avatar: m.authorAvatar || '',
+      downloads: m.downloads || 0, likes: m.likes || 0, liked_by: m.likedBy || [],
+      created_at: m.createdAt || Date.now(), updated_at: m.updatedAt || 0,
+    };
+  }
+  function rowToNotif(n) {
+    return {
+      id: n.id, toUserId: n.to_user_id, fromUserId: n.from_user_id,
+      fromName: n.from_name, fromAvatar: n.from_avatar || '', modId: n.mod_id, modTitle: n.mod_title,
+      read: !!n.is_read, createdAt: n.created_at || Date.now(),
+    };
+  }
+  function notifToRow(n) {
+    return {
+      id: n.id, to_user_id: n.toUserId, from_user_id: n.fromUserId,
+      from_name: n.fromName, from_avatar: n.fromAvatar || '', mod_id: n.modId, mod_title: n.modTitle,
+      is_read: !!n.read, created_at: n.createdAt || Date.now(),
+    };
+  }
 
   /* ---------- 常量 ---------- */
   const CATEGORIES = [
@@ -16,15 +98,8 @@
     { id: 'flood',   name: 'Flood',     icon: '🌊', color: '#63e6be', desc: 'Flood 类模组与地图',                bg: 'linear-gradient(135deg,#1e8a76,#0e3a35)' },
   ];
 
-  const KEYS = {
-    users: 'sm64mods_users',
-    mods: 'sm64mods_mods',
-    session: 'sm64mods_session',
-    notifs: 'sm64mods_notifications',
-    seedVersion: 'sm64mods_seed_version',
-  };
+  const KEYS = { session: 'sm64mods_session' };
 
-  // DEDogBroXX 的官方作品（首次加载写入，之后不重复）
   const OFFICIAL_USER = {
     id: 'official-dedogbroxx', name: 'DEDogBroXX', email: '', passwordHash: '',
     region: '中国', status: 'Romhack 移植作者', following: [], isOfficial: true,
@@ -53,27 +128,22 @@
   let activeCategory = 'all';
   let searchQuery = '';
   let sortBy = 'newest';
-  let pendingAvatar = null;      // 注册时选的头像
-  let profileAvatar = null;      // 个人中心编辑时的头像
-  let editingModId = null;       // 正在编辑的模组 id
-  let viewingUserId = null;      // 正在查看的用户 id
+  let pendingAvatar = null;
+  let profileAvatar = null;
+  let editingModId = null;
+  let viewingUserId = null;
+  let loading = true;
+  let offline = false;
 
   /* ---------- DOM 工具 ---------- */
   const $  = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-
   function escapeHtml(str) {
     return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
-  function uid() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-  }
-  function getCat(id) {
-    return CATEGORIES.find(c => c.id === id) || CATEGORIES[0];
-  }
-  function getUser(id) {
-    return users.find(u => u.id === id) || null;
-  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+  function getCat(id) { return CATEGORIES.find(c => c.id === id) || CATEGORIES[0]; }
+  function getUser(id) { return users.find(u => u.id === id) || null; }
   function formatDate(ts) {
     const diff = Date.now() - ts;
     const min = 60000, hour = 3600000, day = 86400000;
@@ -84,63 +154,59 @@
     const d = new Date(ts);
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   }
-  function formatNum(n) {
-    return n >= 10000 ? (n/10000).toFixed(1) + 'w' : String(n);
-  }
+  function formatNum(n) { return n >= 10000 ? (n/10000).toFixed(1) + 'w' : String(n); }
   function defaultAvatar(name) {
     const initial = escapeHtml((name || '?').trim().charAt(0).toUpperCase() || '?');
-    const hue = [...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+    const hue = [...(name||'?')].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,55%)"/><stop offset="1" stop-color="hsl(${(hue+50)%360},70%,42%)"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><text x="50" y="50" dy=".35em" text-anchor="middle" font-family="Arial" font-size="46" font-weight="bold" fill="#fff">${initial}</text></svg>`;
     return 'data:image/svg+xml,' + encodeURIComponent(svg);
   }
 
-  /* ---------- 存储 ---------- */
-  // 第一版遗留的假作者 id / 名字，一律清除
-  const OLD_FAKE_AUTHORS = ['seed-1','seed-2','seed-3','seed-4','seed-5','seed-6'];
-  const OLD_FAKE_NAMES = ['Agent X','LuaMaster','StarHacker','ActionGuy','CosplayDX','GameChanger'];
-
-  function loadData() {
-    try { users = JSON.parse(localStorage.getItem(KEYS.users)) || []; } catch { users = []; }
-    try { mods  = JSON.parse(localStorage.getItem(KEYS.mods))  || []; } catch { mods = []; }
-    try { notifications = JSON.parse(localStorage.getItem(KEYS.notifs)) || []; } catch { notifications = []; }
+  /* ---------- 数据加载 ---------- */
+  async function loadData() {
     try {
-      const sid = localStorage.getItem(KEYS.session);
-      currentUser = sid ? users.find(u => u.id === sid) || null : null;
-    } catch { currentUser = null; }
-
-    let dirty = false;
-
-    // 1) 强制清除旧版示例 mod 和假作者用户（每次加载都执行，清除浏览器里的历史遗留数据）
-    const beforeMods = mods.length;
-    mods = mods.filter(m => {
-      const fake = OLD_FAKE_AUTHORS.includes(m.authorId) || OLD_FAKE_NAMES.includes(m.authorName) || /^seed-\d+$/.test(m.id);
-      return !fake;
-    });
-    if (mods.length !== beforeMods) dirty = true;
-    const beforeUsers = users.length;
-    users = users.filter(u => !OLD_FAKE_AUTHORS.includes(u.id) && !OLD_FAKE_NAMES.includes(u.name));
-    if (users.length !== beforeUsers) dirty = true;
-
-    // 2) 确保官方账号存在
-    if (!users.find(u => u.id === OFFICIAL_USER.id)) {
-      users.push({ ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') });
-      dirty = true;
+      const [uRows, mRows, nRows] = await Promise.all([
+        dbFetchAll('users'), dbFetchAll('mods'), dbFetchAll('notifications'),
+      ]);
+      users = (uRows || []).map(rowToUser);
+      mods = (mRows || []).map(rowToMod);
+      notifications = (nRows || []).map(rowToNotif);
+      offline = false;
+    } catch (e) {
+      console.error('加载数据失败', e);
+      users = []; mods = []; notifications = [];
+      offline = true;
     }
-
-    // 3) 确保官方作品齐全（按 id 补齐，不覆盖用户自己改过的）
-    OFFICIAL_MODS.forEach(m => {
-      if (!mods.find(x => x.id === m.id)) {
-        mods.push({ ...m, authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] });
-        dirty = true;
-      }
-    });
-
-    if (dirty) { saveUsers(); saveMods(); }
-    localStorage.setItem(KEYS.seedVersion, '2');
+    const sid = localStorage.getItem(KEYS.session);
+    currentUser = sid ? users.find(u => u.id === sid) || null : null;
+    await ensureOfficial();
   }
-  function saveUsers()  { localStorage.setItem(KEYS.users, JSON.stringify(users)); }
-  function saveMods()   { localStorage.setItem(KEYS.mods,  JSON.stringify(mods)); }
-  function saveNotifs() { localStorage.setItem(KEYS.notifs, JSON.stringify(notifications)); }
+
+  async function ensureOfficial() {
+    if (offline) return;
+    let inserted = false;
+    try {
+      if (!users.find(u => u.id === OFFICIAL_USER.id)) {
+        const u = { ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') };
+        await dbInsert('users', userToRow(u));
+        users.push(u);
+        inserted = true;
+      }
+      for (const m of OFFICIAL_MODS) {
+        if (!mods.find(x => x.id === m.id)) {
+          const mod = { ...m, authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] };
+          try { await dbInsert('mods', modToRow(mod)); mods.push(mod); inserted = true; } catch (e) { /* 并发重复，忽略 */ }
+        }
+      }
+    } catch (e) { console.warn('官方数据初始化失败', e); }
+    if (inserted) {
+      try {
+        mods = (await dbFetchAll('mods')).map(rowToMod);
+        users = (await dbFetchAll('users')).map(rowToUser);
+      } catch (e) {}
+    }
+  }
+
   function saveSession() {
     if (currentUser) localStorage.setItem(KEYS.session, currentUser.id);
     else localStorage.removeItem(KEYS.session);
@@ -164,15 +230,13 @@
       try {
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salted));
         return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-      } catch { /* 回退 */ }
+      } catch (e) {}
     }
     return fallbackHash(salted);
   }
 
-  /* ---------- 校验 ---------- */
   function isQQEmail(email) { return /^[A-Za-z0-9._%+-]+@qq\.com$/i.test(email.trim()); }
 
-  /* ---------- 图片处理 ---------- */
   function resizeImage(file, size, cb) {
     if (!file) return cb(null);
     if (!file.type.startsWith('image/')) return cb(null);
@@ -230,19 +294,25 @@
     if (!currentUser) return 0;
     return notifications.filter(n => n.toUserId === currentUser.id && !n.read).length;
   }
-  function pushNotificationsForFollowers(mod) {
-    // 关注了作者的用户收到通知
-    users.forEach(u => {
+  async function pushNotificationsForFollowers(mod) {
+    // 实时读取最新关注关系：关注者和发布者可能在不同设备，内存数据可能过期
+    let latestUsers = users;
+    try { latestUsers = (await dbFetchAll('users')).map(rowToUser); users = latestUsers; } catch (e) {}
+    const list = [];
+    latestUsers.forEach(u => {
       if ((u.following || []).includes(currentUser.id) && u.id !== currentUser.id) {
-        notifications.unshift({
+        list.push({
           id: uid(), toUserId: u.id, fromUserId: currentUser.id,
           fromName: currentUser.name, fromAvatar: currentUser.avatar,
-          modId: mod.id, modTitle: mod.title,
-          read: false, createdAt: Date.now(),
+          modId: mod.id, modTitle: mod.title, read: false, createdAt: Date.now(),
         });
       }
     });
-    saveNotifs();
+    if (!list.length) return;
+    try {
+      await sbRequest('notifications', { method: 'POST', body: list.map(notifToRow), headers: REP });
+      list.forEach(n => notifications.unshift(n));
+    } catch (e) { console.warn('通知推送失败', e); }
   }
   function renderBell() {
     const bell = $('#bellBtn');
@@ -264,6 +334,21 @@
         </div>
         ${n.read ? '' : '<span class="notif-dot"></span>'}
       </div>`).join('') : `<div class="notif-empty">🔕<p>暂无通知，去关注一些玩家吧</p></div>`;
+  }
+  async function markNotifRead(id) {
+    const n = notifications.find(x => x.id === id);
+    if (!n) return;
+    n.read = true;
+    try { await dbUpdate('notifications', id, { is_read: true }); } catch (e) {}
+    renderBell();
+    if (!$('#notifPanel').hidden) renderNotifPanel();
+  }
+  async function markAllNotifsRead() {
+    if (!currentUser) return;
+    const mine = notifications.filter(n => n.toUserId === currentUser.id);
+    mine.forEach(n => n.read = true);
+    try { await Promise.all(mine.map(n => dbUpdate('notifications', n.id, { is_read: true }))); } catch (e) {}
+    renderBell(); renderNotifPanel();
   }
 
   /* ---------- 认证 ---------- */
@@ -295,10 +380,14 @@
       passwordHash: await hashPassword(pw),
       avatar: pendingAvatar || defaultAvatar(name),
       region: '', status: '这位玩家很低调～', following: [],
-      createdAt: Date.now(),
+      isOfficial: false, createdAt: Date.now(),
     };
+    try {
+      await dbInsert('users', userToRow(user));
+    } catch (err) {
+      return showError('#registerError', '注册失败：' + err.message);
+    }
     users.push(user);
-    saveUsers();
     currentUser = user;
     saveSession();
     pendingAvatar = null;
@@ -336,15 +425,30 @@
     toast('已退出登录');
   }
 
-  function handleDeleteAccount() {
+  async function handleDeleteAccount() {
     if (!currentUser) return;
     if (!confirm(`确定注销账号「${currentUser.name}」吗？\n你的所有模组、关注和数据都会被删除，无法恢复。`)) return;
-    const uidToDelete = currentUser.id;
-    mods = mods.filter(m => m.authorId !== uidToDelete);
-    notifications = notifications.filter(n => n.toUserId !== uidToDelete && n.fromUserId !== uidToDelete);
-    users = users.filter(u => u.id !== uidToDelete);
-    users.forEach(u => { u.following = (u.following || []).filter(id => id !== uidToDelete); });
-    saveUsers(); saveMods(); saveNotifs();
+    const id = currentUser.id;
+    try {
+      await Promise.all([
+        dbDelete('users', id),
+        dbDeleteWhere('mods', 'author_id', id),
+        dbDeleteWhere('notifications', 'to_user_id', id),
+        dbDeleteWhere('notifications', 'from_user_id', id),
+      ]);
+      const affected = users.filter(u => (u.following || []).includes(id));
+      for (const u of affected) {
+        const nf = (u.following || []).filter(x => x !== id);
+        try { await dbUpdate('users', u.id, { following: nf }); } catch (e) {}
+        u.following = nf;
+      }
+    } catch (e) {
+      toast('注销失败，请重试：' + e.message, true);
+      return;
+    }
+    mods = mods.filter(m => m.authorId !== id);
+    notifications = notifications.filter(n => n.toUserId !== id && n.fromUserId !== id);
+    users = users.filter(u => u.id !== id);
     currentUser = null;
     saveSession();
     closeAllModals();
@@ -353,20 +457,20 @@
   }
 
   /* ---------- 关注 ---------- */
-  function isFollowing(userId) {
-    return !!(currentUser && (currentUser.following || []).includes(userId));
-  }
-  function toggleFollow(userId) {
+  function isFollowing(userId) { return !!(currentUser && (currentUser.following || []).includes(userId)); }
+  async function toggleFollow(userId) {
     if (!requireLogin()) return;
     if (userId === currentUser.id) return;
     currentUser.following = currentUser.following || [];
     const i = currentUser.following.indexOf(userId);
-    if (i > -1) { currentUser.following.splice(i, 1); toast('已取消关注'); }
-    else { currentUser.following.push(userId); toast('关注成功，TA 发新模组时会通知你'); }
-    const idx = users.findIndex(u => u.id === currentUser.id);
-    if (idx > -1) users[idx] = currentUser;
-    saveUsers();
+    let msg;
+    if (i > -1) { currentUser.following.splice(i, 1); msg = '已取消关注'; }
+    else { currentUser.following.push(userId); msg = '关注成功，TA 发新模组时会通知你'; }
+    try {
+      await dbUpdate('users', currentUser.id, { following: currentUser.following });
+    } catch (e) { toast('操作失败，请重试', true); return; }
     if (viewingUserId === userId) renderUserProfile();
+    toast(msg);
   }
 
   /* ---------- 渲染 ---------- */
@@ -378,7 +482,6 @@
       `<button class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat-color:${c.color}" role="tab"><span class="cat-icon">${c.icon}</span>${c.name}<span class="cat-count">${counts[c.id] || 0}</span></button>`
     ).join('');
     $('#categoryTabs').innerHTML = allTab + tabs;
-
     $('#categoryCards').innerHTML = CATEGORIES.map(c =>
       `<div class="category-card" data-cat="${c.id}" style="--cat-color:${c.color}">
         <div class="cc-icon">${c.icon}</div>
@@ -409,7 +512,6 @@
     if (m.cover) return `<img src="${escapeHtml(m.cover)}" alt="" onerror="this.style.display='none'"><div class="mod-cover-emoji">${getCat(m.category).icon}</div>`;
     return `<div class="mod-cover-emoji">${getCat(m.category).icon}</div>`;
   }
-
   function modCardHTML(m) {
     const cat = getCat(m.category);
     const tags = (m.tags || []).slice(0, 3).map(t => `<span class="mod-tag">#${escapeHtml(t)}</span>`).join('');
@@ -429,24 +531,23 @@
       </div>
     </article>`;
   }
-
   function renderMods() {
-    const list = getFilteredMods();
     const grid = $('#modGrid');
+    if (loading) { grid.innerHTML = '<div class="loading-state">🔄 正在加载社区模组…</div>'; $('#emptyState').hidden = true; return; }
+    const list = getFilteredMods();
     if (list.length === 0) {
       grid.innerHTML = '';
       $('#emptyState').hidden = false;
-      $('#emptyText').textContent = mods.length === 0
-        ? '当前没人发mod在网站:('
-        : (searchQuery ? `没有找到与“${searchQuery}”相关的模组。` : '这个分类还没有模组，来发布第一个吧！');
+      $('#emptyText').textContent = offline
+        ? '无法连接数据库，请检查网络后刷新:('
+        : (mods.length === 0 ? '当前没人发mod在网站:(' : (searchQuery ? `没有找到与“${searchQuery}”相关的模组。` : '这个分类还没有模组，来发布第一个吧！'));
     } else {
       grid.innerHTML = list.map(modCardHTML).join('');
       $('#emptyState').hidden = true;
     }
     $('#statMods').textContent = mods.length;
-    $('#statUsers').textContent = users.length;
+    $('#statUsers').textContent = users.filter(u => !u.isOfficial).length;
   }
-
   function renderUserArea() {
     if (currentUser) {
       $('#authArea').hidden = true;
@@ -458,7 +559,6 @@
       $('#userArea').hidden = true;
     }
   }
-
   function renderAll() {
     renderCategories();
     renderMods();
@@ -500,7 +600,7 @@
     openModal('publishModal');
   }
 
-  function handlePublish(e) {
+  async function handlePublish(e) {
     e.preventDefault();
     if (!currentUser) return;
     const category = $('#pubCategory').value;
@@ -517,35 +617,42 @@
     if (download && !/^https?:\/\//i.test(download)) return showError('#publishError', '下载链接需以 http:// 或 https:// 开头');
     if (cover && !/^https?:\/\//i.test(cover)) return showError('#publishError', '封面链接需以 http:// 或 https:// 开头');
 
+    const version = $('#pubVersion').value.trim();
     if (editingModId) {
       const mod = mods.find(m => m.id === editingModId);
       if (mod && mod.authorId === currentUser.id) {
-        Object.assign(mod, { category, title, desc, download, cover, tags, version: $('#pubVersion').value.trim(), updatedAt: Date.now() });
+        const patch = { category, title, description: desc, download, cover, tags, version, updated_at: Date.now() };
+        try { await dbUpdate('mods', mod.id, patch); }
+        catch (err) { return showError('#publishError', '保存失败：' + err.message); }
+        Object.assign(mod, { category, title, desc, download, cover, tags, version, updatedAt: Date.now() });
         toast('模组已更新');
       }
     } else {
       const newMod = {
-        id: uid(), category, title, desc, download, cover, tags,
-        version: $('#pubVersion').value.trim(),
+        id: uid(), category, title, desc, download, cover, tags, version,
         authorId: currentUser.id, authorName: currentUser.name, authorAvatar: currentUser.avatar,
         downloads: 0, likes: 0, likedBy: [], createdAt: Date.now(),
       };
+      try { await dbInsert('mods', modToRow(newMod)); }
+      catch (err) { return showError('#publishError', '发布失败：' + err.message); }
       mods.unshift(newMod);
-      pushNotificationsForFollowers(newMod);
+      await pushNotificationsForFollowers(newMod);
       toast('模组发布成功！已关注你的玩家会收到通知');
     }
-    saveMods();
     closeModal('publishModal');
     renderAll();
   }
 
-  function deleteMod(id) {
+  async function deleteMod(id) {
     const mod = mods.find(m => m.id === id);
     if (!mod || !currentUser || mod.authorId !== currentUser.id) return;
     if (!confirm(`确定要删除「${mod.title}」吗？此操作无法撤销。`)) return;
+    try {
+      await dbDelete('mods', id);
+      await dbDeleteWhere('notifications', 'mod_id', id);
+    } catch (e) { toast('删除失败，请重试', true); return; }
     mods = mods.filter(m => m.id !== id);
     notifications = notifications.filter(n => n.modId !== id);
-    saveMods(); saveNotifs();
     closeAllModals();
     renderAll();
     toast('模组已删除');
@@ -553,7 +660,6 @@
 
   /* ---------- 详情 ---------- */
   function isLiked(mod) { return !!(currentUser && (mod.likedBy || []).includes(currentUser.id)); }
-
   function openDetail(id) {
     const m = mods.find(x => x.id === id);
     if (!m) return;
@@ -587,8 +693,28 @@
       </div>`;
     openModal('detailModal');
   }
+  async function toggleLike(id) {
+    if (!requireLogin()) return;
+    const m = mods.find(x => x.id === id);
+    if (!m) return;
+    m.likedBy = m.likedBy || [];
+    const i = m.likedBy.indexOf(currentUser.id);
+    let likedBy, likes;
+    if (i > -1) { likedBy = m.likedBy.filter(x => x !== currentUser.id); likes = Math.max(0, (m.likes||1) - 1); }
+    else { likedBy = [...m.likedBy, currentUser.id]; likes = (m.likes||0) + 1; }
+    try { await dbUpdate('mods', id, { liked_by: likedBy, likes }); }
+    catch (e) { toast('操作失败，请重试', true); return; }
+    m.likedBy = likedBy; m.likes = likes;
+    renderAll(); openDetail(id);
+  }
+  async function countDownload(id) {
+    const m = mods.find(x => x.id === id);
+    if (!m) return;
+    const d = (m.downloads||0) + 1;
+    try { await dbUpdate('mods', id, { downloads: d }); m.downloads = d; renderAll(); } catch (e) {}
+  }
 
-  /* ---------- 用户资料（查看他人 / 关注） ---------- */
+  /* ---------- 用户资料 ---------- */
   function openUserProfile(userId) {
     const u = getUser(userId);
     if (!u) return toast('用户不存在', true);
@@ -696,20 +822,25 @@
       if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
     }
   }
-  function saveProfile() {
+  async function saveProfile() {
     const name = $('#profileNameInput').value.trim();
     if (!name) return toast('昵称不能为空', true);
     const region = $('#profileRegionInput').value.trim();
     const status = $('#profileStatusInput').value.trim();
+    const avatar = profileAvatar || currentUser.avatar;
+    try {
+      await dbUpdate('users', currentUser.id, { name, region, status, avatar });
+      const jobs = [];
+      mods.filter(m => m.authorId === currentUser.id).forEach(m => jobs.push(dbUpdate('mods', m.id, { author_name: name, author_avatar: avatar })));
+      notifications.filter(n => n.fromUserId === currentUser.id).forEach(n => jobs.push(dbUpdate('notifications', n.id, { from_name: name, from_avatar: avatar })));
+      await Promise.all(jobs);
+    } catch (e) { toast('保存失败，请重试', true); return; }
     currentUser.name = name;
     currentUser.region = region;
     currentUser.status = status;
-    if (profileAvatar) currentUser.avatar = profileAvatar;
-    const idx = users.findIndex(u => u.id === currentUser.id);
-    if (idx > -1) users[idx] = currentUser;
-    mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = currentUser.avatar; } });
-    notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = currentUser.avatar; } });
-    saveUsers(); saveMods(); saveNotifs();
+    currentUser.avatar = avatar;
+    mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = avatar; } });
+    notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = avatar; } });
     profileAvatar = null;
     renderAll();
     renderProfile(false);
@@ -740,22 +871,18 @@
 
   /* ---------- 事件绑定 ---------- */
   function bindEvents() {
-    // 打开弹窗
     $('#loginBtn').onclick = () => { closeAllModals(); switchAuthTab('login'); openModal('authModal'); };
     $('#registerBtn').onclick = () => { closeAllModals(); switchAuthTab('register'); openModal('authModal'); };
     $('#publishBtn').onclick = () => openPublish();
     $('#heroPublishBtn').onclick = () => openPublish();
     $('#emptyPublishBtn').onclick = () => openPublish();
 
-    // 关闭弹窗
     $$('[data-close]').forEach(el => el.onclick = () => el.closest('.modal') && closeModal(el.closest('.modal').id));
 
-    // 认证 tabs
     $$('.auth-tab, .form-switch button[data-tab]').forEach(el => el.onclick = () => switchAuthTab(el.dataset.tab));
     $('#loginForm').onsubmit = handleLogin;
     $('#registerForm').onsubmit = handleRegister;
 
-    // 注册头像
     $('#regAvatar').onchange = e => {
       const file = e.target.files[0];
       resizeImage(file, 160, data => {
@@ -768,7 +895,6 @@
       });
     };
 
-    // 用户下拉菜单
     $('#userMenuBtn').onclick = e => { e.stopPropagation(); $('#userDropdown').hidden = !$('#userDropdown').hidden; };
     document.addEventListener('click', () => { $('#userDropdown').hidden = true; });
     $('#userDropdown').onclick = e => e.stopPropagation();
@@ -784,7 +910,6 @@
       if (action === 'delete') handleDeleteAccount();
     });
 
-    // 铃铛通知
     $('#bellBtn').onclick = e => {
       e.stopPropagation();
       if (!requireLogin()) return;
@@ -794,25 +919,18 @@
     };
     $('#notifPanel').onclick = e => e.stopPropagation();
     document.addEventListener('click', () => { $('#notifPanel').hidden = true; });
-    $('#notifClear').onclick = () => {
-      notifications.forEach(n => { if (n.toUserId === currentUser.id) n.read = true; });
-      saveNotifs(); renderBell(); renderNotifPanel();
-      toast('已全部标为已读');
-    };
+    $('#notifClear').onclick = () => { markAllNotifsRead(); toast('已全部标为已读'); };
     $('#notifList').onclick = e => {
       const item = e.target.closest('[data-notif]');
       if (!item) return;
-      const n = notifications.find(x => x.id === item.dataset.notif);
-      if (n) { n.read = true; saveNotifs(); renderBell(); renderNotifPanel(); }
+      markNotifRead(item.dataset.notif);
       $('#notifPanel').hidden = true;
       openDetail(item.dataset.mod);
     };
 
-    // 搜索 / 排序
     $('#searchInput').oninput = e => { searchQuery = e.target.value; renderMods(); };
     $('#sortSelect').onchange = e => { sortBy = e.target.value; renderMods(); };
 
-    // 分类标签（事件委托）
     $('#categoryTabs').onclick = e => {
       const tab = e.target.closest('[data-cat]');
       if (!tab) return;
@@ -828,7 +946,6 @@
       $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    // 模组卡片（事件委托）
     $('#modGrid').onclick = e => {
       const author = e.target.closest('[data-user]');
       if (author) { openUserProfile(author.dataset.user); return; }
@@ -839,11 +956,9 @@
       if (e.key === 'Enter') { const card = e.target.closest('.mod-card'); if (card) openDetail(card.dataset.id); }
     };
 
-    // 发布表单
     $('#pubDesc').oninput = e => $('#pubDescCount').textContent = e.target.value.length;
     $('#publishForm').onsubmit = handlePublish;
 
-    // 详情弹窗（事件委托）
     $('#detailContent').onclick = e => {
       const authorBox = e.target.closest('[data-user]');
       if (authorBox) { openUserProfile(authorBox.dataset.user); return; }
@@ -851,25 +966,12 @@
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-delete]');
       const dl = e.target.closest('[data-download]');
-      if (like) {
-        if (!requireLogin()) return;
-        const m = mods.find(x => x.id === like.dataset.like);
-        if (!m) return;
-        m.likedBy = m.likedBy || [];
-        const i = m.likedBy.indexOf(currentUser.id);
-        if (i > -1) { m.likedBy.splice(i, 1); m.likes = Math.max(0, (m.likes||1) - 1); }
-        else { m.likedBy.push(currentUser.id); m.likes = (m.likes||0) + 1; }
-        saveMods(); renderAll(); openDetail(m.id);
-      }
+      if (like) toggleLike(like.dataset.like);
       if (edit) { const m = mods.find(x => x.id === edit.dataset.edit); openPublish(m); }
       if (del) deleteMod(del.dataset.delete);
-      if (dl) {
-        const m = mods.find(x => x.id === dl.dataset.download);
-        if (m) { m.downloads = (m.downloads||0) + 1; saveMods(); renderAll(); }
-      }
+      if (dl) countDownload(dl.dataset.download);
     };
 
-    // 用户资料弹窗（事件委托）
     $('#userContent').onclick = e => {
       const follow = e.target.closest('[data-follow]');
       if (follow) return toggleFollow(follow.dataset.follow);
@@ -877,13 +979,11 @@
       if (mod) openDetail(mod.dataset.userMod);
     };
 
-    // 切换账号弹窗（事件委托）
     $('#switchList').onclick = e => {
       const item = e.target.closest('[data-switch-user]');
       if (item) switchToAccount(item.dataset.switchUser);
     };
 
-    // 个人中心（事件委托）
     $('#profileContent').onclick = e => {
       const t = e.target;
       if (t.closest('[data-profile-edit-mode]')) { profileAvatar = null; renderProfile(true); }
@@ -900,23 +1000,22 @@
     $('#profileContent').onchange = e => {
       if (e.target.id === 'profileAvatarInput') {
         resizeImage(e.target.files[0], 160, data => {
-          if (data) {
-            profileAvatar = data;
-            $('#profileAvatarPreview').src = data;
-          }
+          if (data) { profileAvatar = data; $('#profileAvatarPreview').src = data; }
         });
       }
     };
 
-    // ESC 关闭弹窗
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeAllModals(); $('#userDropdown').hidden = true; } });
   }
 
   /* ---------- 初始化 ---------- */
-  function init() {
-    loadData();
+  async function init() {
     bindEvents();
     renderAll();
+    await loadData();
+    loading = false;
+    renderAll();
+    if (offline) toast('无法连接数据库，请检查网络后刷新', true);
   }
   init();
 })();
