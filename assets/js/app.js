@@ -1,12 +1,8 @@
-/* ============================================================
-   SM64 Co-op DX Mods — 应用逻辑 v7
-   数据：Supabase 共享数据库 + Storage（文件/图片）
-   功能：13 语言 / 多文件 / 多图 / 国家语言时区设置
-   ============================================================ */
+
 (() => {
   'use strict';
 
-  /* ---------- Supabase 配置 ---------- */
+  
   const SB = {
     url: 'https://mkjhdpygjcfqoxufepdx.supabase.co',
     key: 'sb_publishable_MMxg6As9u3qr6lTpNP-snA_jjjMV6Ng',
@@ -43,8 +39,8 @@
   const dbDelete = (table, id) => sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: REP });
   const dbDeleteWhere = (table, col, val) => sbRequest(table + '?' + col + '=eq.' + encodeURIComponent(val), { method: 'DELETE', headers: REP });
 
-  /* ---------- Storage 上传 ---------- */
-  // 把 base64 data URL 转成 Blob；File 对象原样返回
+  
+  
   function toUploadBlob(input, fallbackMime) {
     if (input instanceof Blob) return input;
     if (typeof input === 'string' && input.startsWith('data:')) {
@@ -78,7 +74,7 @@
     } catch (e) { return null; }
   }
 
-  /* ---------- 行 <-> 对象 映射 ---------- */
+  
   function rowToUser(r) {
     return {
       id: r.id, name: r.name, email: r.email || '', passwordHash: r.password_hash || '',
@@ -134,7 +130,7 @@
     };
   }
 
-  /* ---------- 常量 ---------- */
+  
   const CATEGORIES = [
     { id: 'mod',     name: 'Mod',       icon: '🎮', color: '#4d9dff', descKey: 'catdesc_mod',     bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
     { id: 'lua',     name: 'Lua 模组',  icon: '🌙', color: '#a77bff', descKey: 'catdesc_lua',     bg: 'linear-gradient(135deg,#5b3fa8,#2a1c52)' },
@@ -144,7 +140,7 @@
     { id: 'action',  name: '动作集模组', icon: '🤸', color: '#48d6e8', descKey: 'catdesc_action',  bg: 'linear-gradient(135deg,#1e8a9c,#0e3a52)' },
     { id: 'flood',   name: 'Flood',     icon: '🌊', color: '#63e6be', descKey: 'catdesc_flood',   bg: 'linear-gradient(135deg,#1e8a76,#0e3a35)' },
     { id: 'music',   name: '音乐模组',  icon: '🎵', color: '#ff6fb5', descKey: 'catdesc_music',   bg: 'linear-gradient(135deg,#a81e6b,#52102f)' },
-    /* —— sm64coopdx 官方 mod 分类（补全） —— */
+    
     { id: 'gamemode', name: '游戏模式',   icon: '🕹️', color: '#ffb454', descKey: 'catdesc_gamemode', bg: 'linear-gradient(135deg,#b86a1e,#5a320e)' },
     { id: 'gamelevel', name: '游戏模式关卡', icon: '🧩', color: '#7dd3fc', descKey: 'catdesc_gamelevel', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
     { id: 'customchar', name: '自定义角色', icon: '🧑', color: '#f472b6', descKey: 'catdesc_customchar', bg: 'linear-gradient(135deg,#a8326e,#52102f)' },
@@ -159,7 +155,7 @@
     { id: 'graphicsui', name: '画面 / UI', icon: '🖼️', color: '#2dd4bf', descKey: 'catdesc_graphicsui', bg: 'linear-gradient(135deg,#1e8a7a,#0e3a32)' },
     { id: 'joke',    name: '整活',       icon: '😂', color: '#fde047', descKey: 'catdesc_joke', bg: 'linear-gradient(135deg,#8a7a1e,#4a3e0e)' },
     { id: 'resources', name: '资源',     icon: '📦', color: '#93c5fd', descKey: 'catdesc_resources', bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
-    /* —— 独立分类（与 GitHub 等来源类并列） —— */
+    
     { id: 'hanhua',  name: '汉化',       icon: '🌏', color: '#4ade80', descKey: 'catdesc_hanhua', bg: 'linear-gradient(135deg,#1e8a4a,#0e3a20)' },
     { id: 'utility', name: '工具辅助',    icon: '🛠️', color: '#94a3b8', descKey: 'catdesc_utility', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
     { id: 'github',   name: 'GitHub',   icon: '🐙', color: '#b7c0cd', descKey: 'catdesc_github',  bg: 'linear-gradient(135deg,#3a414c,#161a20)' },
@@ -207,7 +203,7 @@
     { id: 'of-cs-toad', category: 'github', title: 'CS Astronaut Toad（宇航员奇诺比奥）', version: 'v1.0', download: GH+'SM64CoopDX-Mod-CS_Astronaut_Toad', tags: ['CS','角色','Toad'], desc: '为 sm64coopdx 制作的 CS 模组，宇航员造型的 Toad 角色。', createdAt: Date.now()-DAY*1 },
   ];
 
-  /* ---------- 状态 ---------- */
+  
   let users = [], mods = [], notifications = [];
   let currentUser = null;
   let activeCategory = 'all', searchQuery = '', sortBy = 'newest';
@@ -217,7 +213,7 @@
   let loading = true, offline = false;
   let uiLang = 'zh-CN';
 
-  /* ---------- DOM 工具 ---------- */
+  
   const $  = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   function escapeHtml(str) {
@@ -225,7 +221,7 @@
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
 
-  /* ---------- i18n ---------- */
+  
   function dict(lang) { return (window.I18N && window.I18N[lang]) || window.I18N['zh-CN'] || {}; }
   function t(key) { return dict(uiLang)[key] || dict('zh-CN')[key] || key; }
   function currentLang() {
@@ -293,7 +289,7 @@
     reader.readAsDataURL(file);
   }
 
-  /* ---------- 数据加载 ---------- */
+  
   async function loadData() {
     const savedLang = localStorage.getItem(KEYS.lang);
     if (savedLang) uiLang = savedLang;
@@ -328,7 +324,7 @@
           const mod = { ...m, files: [], images: [], authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] };
           try { await dbInsert('mods', modToRow(mod)); mods.push(mod); inserted = true; } catch (e) {}
         } else if (existing.category !== m.category) {
-          // 迁移：把数据库里旧的官方 mod 分类更新到新分类（如 romhack/cs → github）
+          
           existing.category = m.category;
           try { await dbUpdate('mods', m.id, { category: m.category }); inserted = true; } catch (e) {}
         }
@@ -345,7 +341,7 @@
     if (currentUser) localStorage.setItem(KEYS.session, currentUser.id);
     else localStorage.removeItem(KEYS.session);
   }
-  // 只记住「本机登录过」的账号，切换账号时不暴露全站用户
+  
   function readKnownAccounts() {
     try {
       const arr = JSON.parse(localStorage.getItem(KEYS.known) || '[]');
@@ -358,8 +354,11 @@
     list.unshift({ id: user.id, name: user.name, avatar: user.avatar || '', email: user.email || '', lastUsed: Date.now() });
     try { localStorage.setItem(KEYS.known, JSON.stringify(list.slice(0, 20))); } catch (e) {}
   }
+  function forgetAccount(id) {
+    try { localStorage.setItem(KEYS.known, JSON.stringify(readKnownAccounts().filter(x => x.id !== id))); } catch (e) {}
+  }
 
-  /* ---------- 密码哈希 ---------- */
+  
   function fallbackHash(str) {
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
     for (let i = 0; i < str.length; i++) {
@@ -383,7 +382,6 @@
   }
   function isValidEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()); }
 
-  /* ---------- 弹窗与提示 ---------- */
   function openModal(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
   function closeModal(id) {
     $('#' + id).hidden = true;
@@ -411,7 +409,6 @@
   }
   function showError(id, msg) { const el = $(id); el.textContent = msg; el.hidden = false; }
 
-  /* ---------- 通知 ---------- */
   function unreadCount() {
     if (!currentUser) return 0;
     return notifications.filter(n => n.toUserId === currentUser.id && !n.read).length;
@@ -471,7 +468,6 @@
     renderBell(); renderNotifPanel();
   }
 
-  /* ---------- 认证 ---------- */
   function switchAuthTab(tab) {
     $$('.auth-tab').forEach(t2 => t2.classList.toggle('active', t2.dataset.tab === tab));
     $('#loginForm').hidden = tab !== 'login';
@@ -498,7 +494,7 @@
     if (!isValidEmail(email)) return showError('#registerError', '请输入有效的邮箱地址（如 name@example.com）');
     if (pw.length < 6) return showError('#registerError', '密码至少需要 6 位');
     if (pw !== confirm) return showError('#registerError', '两次输入的密码不一致');
-    // 注册前先同步最新用户，防止本地列表为空/过期造成重复注册
+    
     await refreshUsersFromDB();
     if (users.some(u => (u.email || '').toLowerCase() === email.toLowerCase())) return showError('#registerError', '该邮箱已注册，请直接登录');
 
@@ -528,7 +524,7 @@
     if (!user) { await refreshUsersFromDB(); user = users.find(sameEmail); }
     if (!user) return showError('#loginError', '账号不存在，请检查邮箱是否填对，或先注册');
     const hash = await hashPassword(pw);
-    // 同邮箱可能存在多个账号（历史重复注册），按密码哈希匹配能登录的那一个
+    
     let ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
     if (!ok && await refreshUsersFromDB()) {
       ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
@@ -567,11 +563,11 @@
     mods = mods.filter(m => m.authorId !== id);
     notifications = notifications.filter(n => n.toUserId !== id && n.fromUserId !== id);
     users = users.filter(u => u.id !== id);
-    currentUser = null; saveSession(); closeAllModals(); renderAll();
+    forgetAccount(id); currentUser = null; saveSession(); closeAllModals(); renderAll();
     toast('账号已注销');
   }
 
-  /* ---------- 关注 ---------- */
+  
   function isFollowing(userId) { return !!(currentUser && (currentUser.following || []).includes(userId)); }
   async function toggleFollow(userId) {
     if (!requireLogin()) return;
@@ -587,7 +583,7 @@
     toast(msg);
   }
 
-  /* ---------- 渲染 ---------- */
+  
   function renderCategories() {
     const counts = {};
     mods.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
@@ -675,7 +671,7 @@
     if (!$('#notifPanel').hidden) renderNotifPanel();
   }
 
-  /* ---------- 发布 / 编辑模组 ---------- */
+  
   function resetDraft() { draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; }
   function renderDraftVideos() {
     $('#videoList').innerHTML = draftVideos.map((v, i) => `
@@ -695,7 +691,7 @@
     renderDraftVideos();
   }
   async function addVideos(files) {
-    const MAX = 50 * 1024 * 1024; // Supabase 免费版单文件约 50MB 上限
+    const MAX = 50 * 1024 * 1024; 
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('video/')) continue;
       if (file.size > MAX) {
@@ -709,7 +705,7 @@
       item.uploading = false;
       if (url) { item.url = url; }
       else {
-        // 上传失败 → 回退为外链，让用户输入
+        
         const link = prompt('视频「' + file.name + '」上传失败（可能未创建 mod-videos 存储桶或文件过大），请贴视频外链（留空则跳过）：');
         if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
         else { draftVideos = draftVideos.filter(x => x !== item); }
@@ -746,7 +742,7 @@
       item.uploading = false;
       if (url) { item.url = url; }
       else {
-        // 上传失败 → 回退为外链，让用户输入
+        
         const link = prompt('「' + file.name + '」上传失败（可能存储已满），请改用外链地址（留空则跳过）：');
         if (link && /^https?:\/\//i.test(link)) { item.type = 'link'; item.url = link; item.name = link; }
         else { draftFiles = draftFiles.filter(x => x !== item); }
@@ -761,7 +757,7 @@
       const url = await uploadFile(path, file);
       if (url) { draftImages.push(url); }
       else {
-        // 回退：读取为 dataURL（小图）或提示外链
+        
         const link = prompt('图片「' + file.name + '」上传失败，请输入图片外链（留空则用本地预览）：');
         if (link && /^https?:\/\//i.test(link)) draftImages.push(link);
         else {
@@ -866,8 +862,8 @@
     }
     closeModal('publishModal'); renderAll();
   }
-  // 保存 mod 行；若数据库还没有 videos 字段（未执行 v4 SQL），自动去掉 videos 重试，避免整条发布失败
-  // 返回 true 表示视频字段已保存到数据库
+  
+  
   async function dbSaveMod(action, id, row, videoCount) {
     try {
       if (action === 'insert') await dbInsert('mods', row);
@@ -880,7 +876,7 @@
         const { videos, ...rest } = row;
         if (action === 'insert') await dbInsert('mods', rest);
         else await dbUpdate('mods', id, rest);
-        return videoCount === 0; // 无视频时不算丢数据
+        return videoCount === 0; 
       }
       throw err;
     }
@@ -898,7 +894,7 @@
     closeAllModals(); renderAll(); toast(t('detail_delete') + ' ✓');
   }
 
-  /* ---------- 详情 ---------- */
+  
   function isLiked(mod) { return !!(currentUser && (mod.likedBy || []).includes(currentUser.id)); }
   function downloadButtonsHTML(m) {
     const list = (m.files && m.files.length) ? m.files : (m.download ? [{ type:'link', name:m.download, url:m.download }] : []);
@@ -908,7 +904,7 @@
       return `<a class="btn btn-primary" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" data-download="${m.id}">${label}</a>`;
     }).join('');
   }
-  // 视频渲染：B站 / YouTube 用内嵌播放器，直链/上传文件用 <video>，其余显示为跳转卡片
+  
   function videoHTML(v) {
     const url = typeof v === 'string' ? v : (v && v.url) || '';
     const name = typeof v === 'string' ? '' : (v && v.name) || '';
@@ -985,14 +981,14 @@
     try { await dbUpdate('mods', id, { downloads: d }); m.downloads = d; renderAll(); } catch (e) {}
   }
 
-  /* ---------- 用户资料 ---------- */
+  
   function openUserProfile(userId) {
     const u = getUser(userId);
     if (!u) return toast('用户不存在', true);
     viewingUserId = userId; renderUserProfile(); openModal('userModal');
   }
 
-  /* ---------- 搜索玩家 ---------- */
+  
   function openFindPlayer() {
     openModal('findPlayerModal');
     $('#findPlayerInput').value = '';
@@ -1002,10 +998,10 @@
   function renderFindPlayer(query) {
     const box = $('#findPlayerResults');
     const q = (query || '').trim().toLowerCase();
-    // 搜玩家本人：昵称/地区/状态匹配；排除官方系统账号
+    
     let list = users.filter(u => !u.isOfficial);
     if (q) list = list.filter(u => `${u.name} ${u.region || ''} ${u.status || ''}`.toLowerCase().includes(q));
-    // 有 mod 的排前面，其次粉丝多、名字接近的
+    
     list.sort((a, b) => {
       const ma = mods.filter(m => m.authorId === a.id).length;
       const mb = mods.filter(m => m.authorId === b.id).length;
@@ -1064,7 +1060,7 @@
       </div>`;
   }
 
-  /* ---------- 玩家链接 ---------- */
+  
   function renderDraftLinks() {
     const box = $('#profileLinksList');
     if (!box) return;
@@ -1090,7 +1086,7 @@
     </div>`;
   }
 
-  /* ---------- 个人中心 ---------- */
+  
   function openProfile() { if (!requireLogin()) return; renderProfile(); openModal('profileModal'); }
   function renderProfile(editMode = false, focusField = null) {
     if (!currentUser) return;
@@ -1177,10 +1173,10 @@
     currentUser.name = name; currentUser.region = region; currentUser.status = status; currentUser.avatar = avatar; currentUser.links = links;
     mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = avatar; } });
     notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = avatar; } });
-    profileAvatar = null; renderAll(); renderProfile(false); toast(t('profile_save') + ' ✓');
+    rememberAccount(currentUser); profileAvatar = null; renderAll(); renderProfile(false); toast(t('profile_save') + ' ✓');
   }
 
-  /* ---------- 设置 ---------- */
+  
   function openSettings() {
     if (!requireLogin()) return;
     const langSel = $('#setLanguage');
@@ -1211,7 +1207,7 @@
     toast(t('settings_save') + ' ✓');
   }
 
-  /* ---------- 语言面板 ---------- */
+  
   function toggleLangPanel() {
     const p = $('#langPanel');
     if (!p.hidden) { p.hidden = true; return; }
@@ -1234,8 +1230,8 @@
     toast('🌐 ' + window.I18N[code].langName);
   }
 
-  /* ---------- 切换账号 ---------- */
-  // 邮箱脱敏：避免把全站用户的完整邮箱暴露给任何打开页面的人
+  
+  
   function maskEmail(email) {
     const e = String(email || '');
     const at = e.indexOf('@');
@@ -1260,7 +1256,7 @@
       </button>`).join('');
   }
   function openSwitchAccount() {
-    rememberAccount(currentUser); // 确保当前账号在列表中
+    rememberAccount(currentUser); 
     pendingSwitchUserId = null;
     $('#switchList').hidden = false;
     $('#switchVerify').hidden = true;
@@ -1271,7 +1267,7 @@
     openModal('switchModal');
     setTimeout(() => { const el = $('#switchSearch'); if (el) el.focus(); }, 50);
   }
-  // 点击账号：进入密码验证步骤，绝不直接切换（防止任意人一键冒充他人账号）
+  
   function beginSwitch(userId) {
     const known = readKnownAccounts().find(k => k.id === userId);
     const u = getUser(userId);
@@ -1293,14 +1289,14 @@
     $('#switchVerifyPw').value = '';
     $('#switchVerifyError').hidden = true;
   }
-  // 确认切换：必须校验目标账号密码哈希，验证通过才写入 session
+  
   async function switchToAccount() {
     const u = pendingSwitchUserId ? getUser(pendingSwitchUserId) : null;
     if (!u) return;
     const pw = $('#switchVerifyPw').value;
     $('#switchVerifyError').hidden = true;
     if (!pw) return showError('#switchVerifyError', '请输入密码');
-    // 拉取最新用户，避免使用过期的哈希校验
+    
     await refreshUsersFromDB();
     const fresh = getUser(u.id) || u;
     const hash = await hashPassword(pw);
@@ -1314,7 +1310,7 @@
     toast('已切换到：' + fresh.name);
   }
 
-  /* ---------- 事件绑定 ---------- */
+  
   function bindEvents() {
     $('#loginBtn').onclick = () => { closeAllModals(); switchAuthTab('login'); openModal('authModal'); };
     $('#registerBtn').onclick = () => { closeAllModals(); switchAuthTab('register'); openModal('authModal'); };
@@ -1497,7 +1493,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeAllModals(); $('#userDropdown').hidden = true; } });
   }
 
-  /* ---------- 初始化 ---------- */
+  
   async function init() {
     applyI18n();
     try { bindEvents(); }
