@@ -13,27 +13,20 @@
     { id: 'game',    name: 'Game 模组', icon: '🎲', color: '#ff9f45', desc: '改变游戏机制与规则的模组',            bg: 'linear-gradient(135deg,#a85c1e,#522e0e)' },
     { id: 'cs',      name: 'CS 模组',   icon: '⚔️', color: '#ff5b6e', desc: '角色、服装与外观自定义模组',          bg: 'linear-gradient(135deg,#a82533,#521218)' },
     { id: 'action',  name: '动作集模组', icon: '🤸', color: '#48d6e8', desc: '动作、动画与招式合集',              bg: 'linear-gradient(135deg,#1e8a9c,#0e3a52)' },
+    { id: 'flood',   name: 'Flood',     icon: '🌊', color: '#63e6be', desc: 'Flood 类模组与地图',                bg: 'linear-gradient(135deg,#1e8a76,#0e3a35)' },
   ];
 
   const KEYS = {
     users: 'sm64mods_users',
     mods: 'sm64mods_mods',
     session: 'sm64mods_session',
-    seeded: 'sm64mods_seeded',
+    notifs: 'sm64mods_notifications',
   };
-
-  const SEED_MODS = [
-    { id: 'seed-1', title: '昼夜循环 DX', category: 'mod', authorId: 'seed-1', authorName: 'Agent X', version: 'v2.4', desc: '为游戏加入完整的时间系统，包含日出、白昼、黄昏与夜晚，配有精美天空盒与平滑过渡效果。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['画质', '时间系统', '推荐'], downloads: 12840, likes: 892, likedBy: [], createdAt: Date.now() - 1000*60*60*24*3 },
-    { id: 'seed-2', title: '马里奥赛车竞速', category: 'lua', authorId: 'seed-2', authorName: 'LuaMaster', version: 'v1.2.0', desc: '使用 Lua API 实现的多人竞速模式，支持道具、圈速计时和排行榜，最多 16 人同场竞技。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['多人', '竞速', 'Lua'], downloads: 9210, likes: 654, likedBy: [], createdAt: Date.now() - 1000*60*60*24*7 },
-    { id: 'seed-3', title: '星之轨迹 · 重制版', category: 'romhack', authorId: 'seed-3', authorName: 'StarHacker', version: 'v3.1', desc: '经典 Romhack 重制，重新设计全部 15 个关卡的路线与机关，带来全新挑战与收集要素。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['关卡', '挑战', '重制'], downloads: 6780, likes: 521, likedBy: [], createdAt: Date.now() - 1000*60*60*24*12 },
-    { id: 'seed-4', title: '超级英雄动作包', category: 'action', authorId: 'seed-4', authorName: 'ActionGuy', version: 'v1.0', desc: '收录 30+ 组全新动作与招式，包含二段跳、空中冲刺、滑铲等，可自由组合搭配。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['动作', '战斗'], downloads: 5430, likes: 410, likedBy: [], createdAt: Date.now() - 1000*60*60*24*18 },
-    { id: 'seed-5', title: '角色换装大厅', category: 'cs', authorId: 'seed-5', authorName: 'CosplayDX', version: 'v2.0.1', desc: '超过 50 套角色服装与配色，支持实时切换，多人联机时每个人都能展现独特造型。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['角色', '外观', '多人'], downloads: 4890, likes: 388, likedBy: [], createdAt: Date.now() - 1000*60*60*24*25 },
-    { id: 'seed-6', title: '无限生命模式', category: 'game', authorId: 'seed-6', authorName: 'GameChanger', version: 'v1.5', desc: '轻松休闲模式：无限生命、无限星星、快速通关，适合想放松游玩的玩家。', download: 'https://github.com/coop-deluxe/sm64coopdx/releases', cover: '', tags: ['休闲', '作弊'], downloads: 3210, likes: 245, likedBy: [], createdAt: Date.now() - 1000*60*60*24*31 },
-  ];
 
   /* ---------- 状态 ---------- */
   let users = [];
   let mods = [];
+  let notifications = [];
   let currentUser = null;
   let activeCategory = 'all';
   let searchQuery = '';
@@ -41,6 +34,7 @@
   let pendingAvatar = null;      // 注册时选的头像
   let profileAvatar = null;      // 个人中心编辑时的头像
   let editingModId = null;       // 正在编辑的模组 id
+  let viewingUserId = null;      // 正在查看的用户 id
 
   /* ---------- DOM 工具 ---------- */
   const $  = (sel, root = document) => root.querySelector(sel);
@@ -54,6 +48,9 @@
   }
   function getCat(id) {
     return CATEGORIES.find(c => c.id === id) || CATEGORIES[0];
+  }
+  function getUser(id) {
+    return users.find(u => u.id === id) || null;
   }
   function formatDate(ts) {
     const diff = Date.now() - ts;
@@ -79,19 +76,15 @@
   function loadData() {
     try { users = JSON.parse(localStorage.getItem(KEYS.users)) || []; } catch { users = []; }
     try { mods  = JSON.parse(localStorage.getItem(KEYS.mods))  || []; } catch { mods = []; }
+    try { notifications = JSON.parse(localStorage.getItem(KEYS.notifs)) || []; } catch { notifications = []; }
     try {
       const sid = localStorage.getItem(KEYS.session);
       currentUser = sid ? users.find(u => u.id === sid) || null : null;
     } catch { currentUser = null; }
-
-    if (!localStorage.getItem(KEYS.seeded) && mods.length === 0) {
-      mods = SEED_MODS.map(m => ({ ...m }));
-      saveMods();
-      localStorage.setItem(KEYS.seeded, '1');
-    }
   }
-  function saveUsers() { localStorage.setItem(KEYS.users, JSON.stringify(users)); }
-  function saveMods()  { localStorage.setItem(KEYS.mods,  JSON.stringify(mods)); }
+  function saveUsers()  { localStorage.setItem(KEYS.users, JSON.stringify(users)); }
+  function saveMods()   { localStorage.setItem(KEYS.mods,  JSON.stringify(mods)); }
+  function saveNotifs() { localStorage.setItem(KEYS.notifs, JSON.stringify(notifications)); }
   function saveSession() {
     if (currentUser) localStorage.setItem(KEYS.session, currentUser.id);
     else localStorage.removeItem(KEYS.session);
@@ -148,8 +141,15 @@
 
   /* ---------- 弹窗与提示 ---------- */
   function openModal(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
-  function closeModal(id) { $('#' + id).hidden = true; if ($$('.modal').every(m => m.hidden)) document.body.style.overflow = ''; }
-  function closeAllModals() { $$('.modal').forEach(m => m.hidden = true); document.body.style.overflow = ''; }
+  function closeModal(id) {
+    $('#' + id).hidden = true;
+    if ($$('.modal').every(m => m.hidden)) { document.body.style.overflow = ''; $('#notifPanel').hidden = true; }
+  }
+  function closeAllModals() {
+    $$('.modal').forEach(m => m.hidden = true);
+    $('#notifPanel').hidden = true;
+    document.body.style.overflow = '';
+  }
   let toastTimer;
   function toast(msg, isError = false) {
     const el = $('#toast');
@@ -167,6 +167,47 @@
     switchAuthTab('login');
     toast('请先登录后再操作', true);
     return false;
+  }
+
+  /* ---------- 通知 ---------- */
+  function unreadCount() {
+    if (!currentUser) return 0;
+    return notifications.filter(n => n.toUserId === currentUser.id && !n.read).length;
+  }
+  function pushNotificationsForFollowers(mod) {
+    // 关注了作者的用户收到通知
+    users.forEach(u => {
+      if ((u.following || []).includes(currentUser.id) && u.id !== currentUser.id) {
+        notifications.unshift({
+          id: uid(), toUserId: u.id, fromUserId: currentUser.id,
+          fromName: currentUser.name, fromAvatar: currentUser.avatar,
+          modId: mod.id, modTitle: mod.title,
+          read: false, createdAt: Date.now(),
+        });
+      }
+    });
+    saveNotifs();
+  }
+  function renderBell() {
+    const bell = $('#bellBtn');
+    const badge = $('#bellBadge');
+    if (!currentUser) { bell.hidden = true; return; }
+    bell.hidden = false;
+    const n = unreadCount();
+    badge.hidden = n === 0;
+    badge.textContent = n > 99 ? '99+' : String(n);
+  }
+  function renderNotifPanel() {
+    const list = notifications.filter(n => n.toUserId === currentUser.id).sort((a,b) => b.createdAt - a.createdAt);
+    $('#notifList').innerHTML = list.length ? list.map(n => `
+      <div class="notif-item ${n.read ? '' : 'unread'}" data-notif="${n.id}" data-mod="${n.modId}">
+        <img src="${escapeHtml(n.fromAvatar || defaultAvatar(n.fromName))}" alt="">
+        <div class="notif-body">
+          <p><strong>${escapeHtml(n.fromName)}</strong> 发布了新模组 <strong>${escapeHtml(n.modTitle)}</strong></p>
+          <span>${formatDate(n.createdAt)}</span>
+        </div>
+        ${n.read ? '' : '<span class="notif-dot"></span>'}
+      </div>`).join('') : `<div class="notif-empty">🔕<p>暂无通知，去关注一些玩家吧</p></div>`;
   }
 
   /* ---------- 认证 ---------- */
@@ -197,6 +238,7 @@
       id: uid(), name, email,
       passwordHash: await hashPassword(pw),
       avatar: pendingAvatar || defaultAvatar(name),
+      region: '', status: '这位玩家很低调～', following: [],
       createdAt: Date.now(),
     };
     users.push(user);
@@ -234,7 +276,41 @@
     saveSession();
     renderAll();
     $('#userDropdown').hidden = true;
+    $('#notifPanel').hidden = true;
     toast('已退出登录');
+  }
+
+  function handleDeleteAccount() {
+    if (!currentUser) return;
+    if (!confirm(`确定注销账号「${currentUser.name}」吗？\n你的所有模组、关注和数据都会被删除，无法恢复。`)) return;
+    const uidToDelete = currentUser.id;
+    mods = mods.filter(m => m.authorId !== uidToDelete);
+    notifications = notifications.filter(n => n.toUserId !== uidToDelete && n.fromUserId !== uidToDelete);
+    users = users.filter(u => u.id !== uidToDelete);
+    users.forEach(u => { u.following = (u.following || []).filter(id => id !== uidToDelete); });
+    saveUsers(); saveMods(); saveNotifs();
+    currentUser = null;
+    saveSession();
+    closeAllModals();
+    renderAll();
+    toast('账号已注销');
+  }
+
+  /* ---------- 关注 ---------- */
+  function isFollowing(userId) {
+    return !!(currentUser && (currentUser.following || []).includes(userId));
+  }
+  function toggleFollow(userId) {
+    if (!requireLogin()) return;
+    if (userId === currentUser.id) return;
+    currentUser.following = currentUser.following || [];
+    const i = currentUser.following.indexOf(userId);
+    if (i > -1) { currentUser.following.splice(i, 1); toast('已取消关注'); }
+    else { currentUser.following.push(userId); toast('关注成功，TA 发新模组时会通知你'); }
+    const idx = users.findIndex(u => u.id === currentUser.id);
+    if (idx > -1) users[idx] = currentUser;
+    saveUsers();
+    if (viewingUserId === userId) renderUserProfile();
   }
 
   /* ---------- 渲染 ---------- */
@@ -291,7 +367,7 @@
         <div class="mod-desc">${escapeHtml(m.desc)}</div>
         <div class="mod-tags">${tags}</div>
         <div class="mod-meta">
-          <div class="mod-author"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt=""><span>${escapeHtml(m.authorName)}</span></div>
+          <span class="mod-author" data-user="${m.authorId}" title="查看资料" style="cursor:pointer"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt=""><span>${escapeHtml(m.authorName)}</span></span>
           <div class="mod-stats"><span>⬇ ${formatNum(m.downloads||0)}</span><span>❤️ ${formatNum(m.likes||0)}</span></div>
         </div>
       </div>
@@ -304,13 +380,15 @@
     if (list.length === 0) {
       grid.innerHTML = '';
       $('#emptyState').hidden = false;
-      $('#emptyText').textContent = searchQuery ? `没有找到与“${searchQuery}”相关的模组。` : '这个分类还没有模组，来发布第一个吧！';
+      $('#emptyText').textContent = mods.length === 0
+        ? '当前没人发mod在网站:('
+        : (searchQuery ? `没有找到与“${searchQuery}”相关的模组。` : '这个分类还没有模组，来发布第一个吧！');
     } else {
       grid.innerHTML = list.map(modCardHTML).join('');
       $('#emptyState').hidden = true;
     }
     $('#statMods').textContent = mods.length;
-    $('#statUsers').textContent = users.length + 6; // 加上示例作者
+    $('#statUsers').textContent = users.length;
   }
 
   function renderUserArea() {
@@ -329,6 +407,8 @@
     renderCategories();
     renderMods();
     renderUserArea();
+    renderBell();
+    if (!$('#notifPanel').hidden) renderNotifPanel();
   }
 
   /* ---------- 发布 / 编辑模组 ---------- */
@@ -341,7 +421,7 @@
     $('#publishError').hidden = true;
     $('#pubDescCount').textContent = '0';
     const select = $('#pubCategory');
-    if (!select.options.length) {
+    if (!select.options.length || select.options.length !== CATEGORIES.length + 1) {
       select.innerHTML = '<option value="">请选择分类</option>' + CATEGORIES.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
     }
     if (mod) {
@@ -388,13 +468,15 @@
         toast('模组已更新');
       }
     } else {
-      mods.unshift({
+      const newMod = {
         id: uid(), category, title, desc, download, cover, tags,
         version: $('#pubVersion').value.trim(),
         authorId: currentUser.id, authorName: currentUser.name, authorAvatar: currentUser.avatar,
         downloads: 0, likes: 0, likedBy: [], createdAt: Date.now(),
-      });
-      toast('模组发布成功！');
+      };
+      mods.unshift(newMod);
+      pushNotificationsForFollowers(newMod);
+      toast('模组发布成功！已关注你的玩家会收到通知');
     }
     saveMods();
     closeModal('publishModal');
@@ -406,7 +488,8 @@
     if (!mod || !currentUser || mod.authorId !== currentUser.id) return;
     if (!confirm(`确定要删除「${mod.title}」吗？此操作无法撤销。`)) return;
     mods = mods.filter(m => m.id !== id);
-    saveMods();
+    notifications = notifications.filter(n => n.modId !== id);
+    saveMods(); saveNotifs();
     closeAllModals();
     renderAll();
     toast('模组已删除');
@@ -435,9 +518,9 @@
           </div>
         </div>
       </div>
-      <div class="detail-author-box">
+      <div class="detail-author-box" data-user="${m.authorId}" style="cursor:pointer" title="查看作者资料">
         <img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt="">
-        <div><strong>${escapeHtml(m.authorName)}</strong><span>模组作者</span></div>
+        <div><strong>${escapeHtml(m.authorName)}</strong><span>点击查看作者资料</span></div>
       </div>
       <div class="detail-section"><h3>📝 模组简介</h3><p>${escapeHtml(m.desc)}</p></div>
       ${tags ? `<div class="detail-section"><h3>🏷️ 标签</h3><div class="mod-tags">${tags}</div></div>` : ''}
@@ -449,16 +532,61 @@
     openModal('detailModal');
   }
 
+  /* ---------- 用户资料（查看他人 / 关注） ---------- */
+  function openUserProfile(userId) {
+    const u = getUser(userId);
+    if (!u) return toast('用户不存在', true);
+    viewingUserId = userId;
+    renderUserProfile();
+    openModal('userModal');
+  }
+  function renderUserProfile() {
+    const u = getUser(viewingUserId);
+    if (!u) return;
+    const theirMods = mods.filter(m => m.authorId === u.id).sort((a,b) => b.createdAt - a.createdAt);
+    const followers = users.filter(x => (x.following || []).includes(u.id)).length;
+    const followingCount = (u.following || []).length;
+    const self = currentUser && u.id === currentUser.id;
+    const btn = self
+      ? `<button class="btn btn-ghost" disabled>这是你自己</button>`
+      : `<button class="btn ${isFollowing(u.id) ? 'btn-outline' : 'btn-primary'}" data-follow="${u.id}">${isFollowing(u.id) ? '✓ 已关注' : '＋ 关注'}</button>`;
+    $('#userContent').innerHTML = `
+      <div class="profile-header">
+        <img class="profile-avatar" src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="头像">
+        <div class="profile-info">
+          <h2>${escapeHtml(u.name)}</h2>
+          <p>📍 ${escapeHtml(u.region || '未填写地区')} · ${escapeHtml(u.status || '暂无状态')}</p>
+        </div>
+      </div>
+      <div class="user-stats-line">
+        <span><strong>${theirMods.length}</strong> 模组</span>
+        <span><strong>${followers}</strong> 粉丝</span>
+        <span><strong>${followingCount}</strong> 关注中</span>
+      </div>
+      <div style="text-align:center;margin:18px 0">${btn}</div>
+      <h3 class="profile-subtitle">📦 TA 发布的模组（${theirMods.length}）</h3>
+      <div class="profile-mod-list">
+        ${theirMods.length ? theirMods.map(m => {
+          const cat = getCat(m.category);
+          return `<div class="profile-mod-item" data-user-mod="${m.id}" style="cursor:pointer">
+            ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-emoji">${cat.icon}</div>`}
+            <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${cat.name} · ${formatDate(m.createdAt)}</span></div>
+          </div>`;
+        }).join('') : '<p style="color:var(--muted);text-align:center;padding:16px">TA 还没有发布模组</p>'}
+      </div>`;
+  }
+
   /* ---------- 个人中心 ---------- */
   function openProfile() {
     if (!requireLogin()) return;
     renderProfile();
     openModal('profileModal');
   }
-  function renderProfile(editMode = false) {
+  function renderProfile(editMode = false, focusField = null) {
     if (!currentUser) return;
     const myMods = mods.filter(m => m.authorId === currentUser.id).sort((a,b) => b.createdAt - a.createdAt);
     const joinDate = new Date(currentUser.createdAt).toLocaleDateString('zh-CN');
+    const followers = users.filter(u => (u.following || []).includes(currentUser.id)).length;
     const listHTML = myMods.length ? myMods.map(m => {
       const cat = getCat(m.category);
       return `<div class="profile-mod-item">
@@ -482,6 +610,8 @@
           <input id="profileAvatarInput" type="file" accept="image/*" hidden>
         </div>
         <div class="form-group"><label for="profileNameInput">昵称</label><input id="profileNameInput" type="text" value="${escapeHtml(currentUser.name)}" maxlength="24"></div>
+        <div class="form-group"><label for="profileRegionInput">📍 地区</label><input id="profileRegionInput" type="text" value="${escapeHtml(currentUser.region || '')}" placeholder="例如：广东" maxlength="30"></div>
+        <div class="form-group"><label for="profileStatusInput">💬 状态</label><input id="profileStatusInput" type="text" value="${escapeHtml(currentUser.status || '')}" placeholder="想说点什么？" maxlength="60"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end">
           <button class="btn btn-ghost" data-profile-cancel>取消</button>
           <button class="btn btn-primary" data-profile-save>保存</button>
@@ -492,26 +622,63 @@
     $('#profileContent').innerHTML = `
       <div class="profile-header">
         <img class="profile-avatar" src="${escapeHtml(currentUser.avatar)}" alt="头像">
-        <div class="profile-info"><h2>${escapeHtml(currentUser.name)}</h2><p>📧 ${escapeHtml(currentUser.email)} · 加入于 ${joinDate}</p></div>
+        <div class="profile-info"><h2>${escapeHtml(currentUser.name)}</h2><p>📧 ${escapeHtml(currentUser.email)} · 📍 ${escapeHtml(currentUser.region || '未填写地区')} · 加入于 ${joinDate}</p></div>
         <button class="btn btn-outline" data-profile-edit-mode style="margin-left:auto">✏️ 编辑资料</button>
+      </div>
+      <div class="user-stats-line">
+        <span><strong>${myMods.length}</strong> 模组</span>
+        <span><strong>${followers}</strong> 粉丝</span>
+        <span><strong>${(currentUser.following||[]).length}</strong> 关注中</span>
+        <span>💬 ${escapeHtml(currentUser.status || '暂无状态')}</span>
       </div>
       ${formHTML}
       <h3 class="profile-subtitle">📦 我的模组（${myMods.length}）</h3>
       <div class="profile-mod-list">${listHTML}</div>`;
+
+    if (editMode && focusField) {
+      const el = $(focusField);
+      if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); }
+    }
   }
   function saveProfile() {
     const name = $('#profileNameInput').value.trim();
     if (!name) return toast('昵称不能为空', true);
+    const region = $('#profileRegionInput').value.trim();
+    const status = $('#profileStatusInput').value.trim();
     currentUser.name = name;
+    currentUser.region = region;
+    currentUser.status = status;
     if (profileAvatar) currentUser.avatar = profileAvatar;
     const idx = users.findIndex(u => u.id === currentUser.id);
     if (idx > -1) users[idx] = currentUser;
     mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = currentUser.avatar; } });
-    saveUsers(); saveMods();
+    notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = currentUser.avatar; } });
+    saveUsers(); saveMods(); saveNotifs();
     profileAvatar = null;
     renderAll();
     renderProfile(false);
     toast('资料已更新');
+  }
+
+  /* ---------- 切换账号 ---------- */
+  function openSwitchAccount() {
+    if (!users.length) return toast('还没有注册账号', true);
+    $('#switchList').innerHTML = users.map(u => `
+      <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-switch-user="${u.id}">
+        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+        <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(u.email)}</small></span>
+        ${currentUser && u.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
+      </button>`).join('');
+    openModal('switchModal');
+  }
+  function switchToAccount(userId) {
+    const u = getUser(userId);
+    if (!u) return;
+    currentUser = u;
+    saveSession();
+    closeAllModals();
+    renderAll();
+    toast('已切换到：' + u.name);
   }
 
   /* ---------- 事件绑定 ---------- */
@@ -551,10 +718,38 @@
     $$('#userDropdown button').forEach(btn => btn.onclick = () => {
       const action = btn.dataset.action;
       $('#userDropdown').hidden = true;
-      if (action === 'profile') openProfile();
-      if (action === 'mymods') { openProfile(); }
+      if (action === 'profile') { openProfile(); renderProfile(true); }
+      if (action === 'region') { openProfile(); renderProfile(true, '#profileRegionInput'); }
+      if (action === 'status') { openProfile(); renderProfile(true, '#profileStatusInput'); }
+      if (action === 'mymods') openProfile();
+      if (action === 'switch') openSwitchAccount();
       if (action === 'logout') handleLogout();
+      if (action === 'delete') handleDeleteAccount();
     });
+
+    // 铃铛通知
+    $('#bellBtn').onclick = e => {
+      e.stopPropagation();
+      if (!requireLogin()) return;
+      const p = $('#notifPanel');
+      p.hidden = !p.hidden;
+      if (!p.hidden) renderNotifPanel();
+    };
+    $('#notifPanel').onclick = e => e.stopPropagation();
+    document.addEventListener('click', () => { $('#notifPanel').hidden = true; });
+    $('#notifClear').onclick = () => {
+      notifications.forEach(n => { if (n.toUserId === currentUser.id) n.read = true; });
+      saveNotifs(); renderBell(); renderNotifPanel();
+      toast('已全部标为已读');
+    };
+    $('#notifList').onclick = e => {
+      const item = e.target.closest('[data-notif]');
+      if (!item) return;
+      const n = notifications.find(x => x.id === item.dataset.notif);
+      if (n) { n.read = true; saveNotifs(); renderBell(); renderNotifPanel(); }
+      $('#notifPanel').hidden = true;
+      openDetail(item.dataset.mod);
+    };
 
     // 搜索 / 排序
     $('#searchInput').oninput = e => { searchQuery = e.target.value; renderMods(); };
@@ -565,21 +760,21 @@
       const tab = e.target.closest('[data-cat]');
       if (!tab) return;
       activeCategory = tab.dataset.cat;
-      renderCategories();
-      renderMods();
+      renderCategories(); renderMods();
       $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     $('#categoryCards').onclick = e => {
       const card = e.target.closest('[data-cat]');
       if (!card) return;
       activeCategory = card.dataset.cat;
-      renderCategories();
-      renderMods();
+      renderCategories(); renderMods();
       $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
     // 模组卡片（事件委托）
     $('#modGrid').onclick = e => {
+      const author = e.target.closest('[data-user]');
+      if (author) { openUserProfile(author.dataset.user); return; }
       const card = e.target.closest('.mod-card');
       if (card) openDetail(card.dataset.id);
     };
@@ -593,6 +788,8 @@
 
     // 详情弹窗（事件委托）
     $('#detailContent').onclick = e => {
+      const authorBox = e.target.closest('[data-user]');
+      if (authorBox) { openUserProfile(authorBox.dataset.user); return; }
       const like = e.target.closest('[data-like]');
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-delete]');
@@ -613,6 +810,20 @@
         const m = mods.find(x => x.id === dl.dataset.download);
         if (m) { m.downloads = (m.downloads||0) + 1; saveMods(); renderAll(); }
       }
+    };
+
+    // 用户资料弹窗（事件委托）
+    $('#userContent').onclick = e => {
+      const follow = e.target.closest('[data-follow]');
+      if (follow) return toggleFollow(follow.dataset.follow);
+      const mod = e.target.closest('[data-user-mod]');
+      if (mod) openDetail(mod.dataset.userMod);
+    };
+
+    // 切换账号弹窗（事件委托）
+    $('#switchList').onclick = e => {
+      const item = e.target.closest('[data-switch-user]');
+      if (item) switchToAccount(item.dataset.switchUser);
     };
 
     // 个人中心（事件委托）
@@ -641,7 +852,7 @@
     };
 
     // ESC 关闭弹窗
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllModals(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeAllModals(); $('#userDropdown').hidden = true; } });
   }
 
   /* ---------- 初始化 ---------- */
