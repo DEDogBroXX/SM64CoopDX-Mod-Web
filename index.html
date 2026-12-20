@@ -28,6 +28,9 @@
       </nav>
 
       <div class="header-actions">
+        <button id="bellBtn" class="bell-btn" hidden aria-label="通知">
+          🔔<span id="bellBadge" class="bell-badge" hidden>0</span>
+        </button>
         <div class="search-box header-search">
           <span class="search-icon">🔍</span>
           <input id="searchInput" type="search" placeholder="搜索模组..." autocomplete="off">
@@ -46,14 +49,27 @@
             <span class="caret">▾</span>
           </button>
           <div id="userDropdown" class="dropdown" hidden>
-            <button data-action="profile">👤 个人中心</button>
-            <button data-action="mymods">📦 我的模组</button>
+            <button data-action="profile">👤 编辑个人资料</button>
+            <button data-action="region">📍 地区</button>
+            <button data-action="mymods">📦 发布的模组</button>
+            <button data-action="status">💬 状态</button>
+            <button data-action="switch">🔄 切换账号</button>
             <button data-action="logout">🚪 退出登录</button>
+            <button data-action="delete" class="danger">🗑️ 注销账号</button>
           </div>
         </div>
       </div>
     </div>
   </header>
+
+  <!-- 通知面板 -->
+  <div id="notifPanel" class="notif-panel" hidden>
+    <div class="notif-head">
+      <strong>🔔 通知</strong>
+      <button id="notifClear" title="全部标为已读">全部已读</button>
+    </div>
+    <div id="notifList" class="notif-list"></div>
+  </div>
 
   <!-- ===== 英雄区 ===== -->
   <section class="hero">
@@ -72,7 +88,7 @@
         <div class="hero-stats">
           <div><strong id="statMods">0</strong><span>个模组</span></div>
           <div><strong id="statUsers">0</strong><span>位玩家</span></div>
-          <div><strong>6</strong><span>大分类</span></div>
+          <div><strong>7</strong><span>大分类</span></div>
         </div>
       </div>
       <div class="hero-art" aria-hidden="true">
@@ -287,6 +303,25 @@
     <div class="modal-card modal-card-lg profile-card">
       <button class="modal-close" data-close aria-label="关闭">×</button>
       <div id="profileContent"></div>
+    </div>
+  </div>
+
+  <!-- ===== 用户资料弹窗（查看他人 / 关注） ===== -->
+  <div id="userModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div id="userContent"></div>
+    </div>
+  </div>
+
+  <!-- ===== 切换账号弹窗 ===== -->
+  <div id="switchModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head"><h2>切换账号</h2><p>选择本机已注册的账号登录</p></div>
+      <div id="switchList" class="switch-list"></div>
     </div>
   </div>
 
