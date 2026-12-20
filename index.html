@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SM64 Co-op DX 模组分享社区 — 发布和发现 Lua、Romhack、Game、CS、动作集等模组。">
+  <title>SM64 Co-op DX · 模组社区</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
+</head>
+<body>
+
+  <!-- ===== 顶部导航 ===== -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#explore" aria-label="返回首页">
+        <span class="brand-star">★</span>
+        <span class="brand-name">SM64 <b>Co-op DX</b> <em>Mods</em></span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#explore" class="active">探索</a>
+        <a href="#categories">分类</a>
+        <a href="#about">关于</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="search-box header-search">
+          <span class="search-icon">🔍</span>
+          <input id="searchInput" type="search" placeholder="搜索模组..." autocomplete="off">
+        </div>
+        <button id="publishBtn" class="btn btn-primary btn-sm">
+          <span>＋</span> 发布模组
+        </button>
+        <div id="authArea" class="auth-area">
+          <button id="loginBtn" class="btn btn-ghost btn-sm">登录</button>
+          <button id="registerBtn" class="btn btn-outline btn-sm">注册</button>
+        </div>
+        <div id="userArea" class="user-area" hidden>
+          <button id="userMenuBtn" class="user-chip">
+            <img id="userAvatarSmall" alt="头像">
+            <span id="userNameSmall"></span>
+            <span class="caret">▾</span>
+          </button>
+          <div id="userDropdown" class="dropdown" hidden>
+            <button data-action="profile">👤 个人中心</button>
+            <button data-action="mymods">📦 我的模组</button>
+            <button data-action="logout">🚪 退出登录</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===== 英雄区 ===== -->
+  <section class="hero">
+    <div class="hero-stars" aria-hidden="true">
+      <span>✦</span><span>✧</span><span>★</span><span>✦</span><span>✧</span><span>★</span>
+    </div>
+    <div class="container hero-inner">
+      <div class="hero-content">
+        <div class="hero-badge">🎮 Super Mario 64 Co-op DX 社区</div>
+        <h1>发现 &amp; 分享<br><span class="gradient-text">超赞的模组</span></h1>
+        <p>为 SM64 Co-op DX 打造的模组分享平台。Lua 脚本、Romhack、Game 模组、CS 模组、动作集——找到你的下一款心头好。</p>
+        <div class="hero-cta">
+          <a href="#explore" class="btn btn-primary btn-lg">开始探索 ⬇</a>
+          <button id="heroPublishBtn" class="btn btn-ghost-light btn-lg">发布我的模组</button>
+        </div>
+        <div class="hero-stats">
+          <div><strong id="statMods">0</strong><span>个模组</span></div>
+          <div><strong id="statUsers">0</strong><span>位玩家</span></div>
+          <div><strong>6</strong><span>大分类</span></div>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="floating-card card-1">🌙 Lua 模组</div>
+        <div class="floating-card card-2">🗺️ Romhack</div>
+        <div class="floating-card card-3">⚔️ CS 模组</div>
+        <div class="hero-orb">⭐</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 主内容 ===== -->
+  <main>
+    <!-- 探索区 -->
+    <section id="explore" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2>探索模组</h2>
+            <p class="section-subtitle">浏览社区最新发布的作品</p>
+          </div>
+          <div class="sort-wrap">
+            <label for="sortSelect">排序</label>
+            <select id="sortSelect">
+              <option value="newest">最新发布</option>
+              <option value="popular">最多下载</option>
+              <option value="liked">最多点赞</option>
+              <option value="name">名称 A-Z</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 分类标签 -->
+        <div id="categoryTabs" class="category-tabs" role="tablist" aria-label="模组分类"></div>
+
+        <!-- 模组网格 -->
+        <div id="modGrid" class="mod-grid"></div>
+
+        <!-- 空状态 -->
+        <div id="emptyState" class="empty-state" hidden>
+          <div class="empty-icon">🔭</div>
+          <h3>还没有找到模组</h3>
+          <p id="emptyText">试试切换分类或搜索其他关键词吧。</p>
+          <button id="emptyPublishBtn" class="btn btn-primary">成为第一个发布者</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分类说明区 -->
+    <section id="categories" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2>模组分类</h2>
+            <p class="section-subtitle">找到适合你的那一类</p>
+          </div>
+        </div>
+        <div id="categoryCards" class="category-cards"></div>
+      </div>
+    </section>
+
+    <!-- 关于区 -->
+    <section id="about" class="section">
+      <div class="container about-inner">
+        <div>
+          <h2>关于本站</h2>
+          <p>本站是 SM64 Co-op DX 社区的模组分享平台，供玩家发布和发现 Lua 模组、Romhack、Game 模组、CS 模组、动作集模组等内容。</p>
+          <p>注册后即可发布自己的模组、自定义头像与昵称。所有数据保存在你的浏览器中（演示用途），不会上传到服务器。</p>
+        </div>
+        <div class="about-note">
+          <strong>💡 小提示</strong>
+          <p>本站使用浏览器本地存储，适合体验与演示。若需多人共享数据，可接入 Supabase / Firebase 等后端服务。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== 页脚 ===== -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand footer-brand"><span class="brand-star">★</span> SM64 <b>Co-op DX</b> Mods</div>
+      <p>非官方社区项目 · 仅供演示学习使用 · 与 Nintendo 无关联</p>
+    </div>
+  </footer>
+
+  <!-- ===== 登录 / 注册弹窗 ===== -->
+  <div id="authModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab active" data-tab="login" role="tab">登录</button>
+        <button class="auth-tab" data-tab="register" role="tab">注册</button>
+      </div>
+
+      <!-- 登录表单 -->
+      <form id="loginForm" class="auth-form">
+        <div class="form-group">
+          <label for="loginEmail">QQ 邮箱</label>
+          <input id="loginEmail" type="email" placeholder="你的QQ号@qq.com" required>
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">密码</label>
+          <input id="loginPassword" type="password" placeholder="请输入密码" required minlength="6">
+        </div>
+        <p id="loginError" class="form-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block">登录</button>
+        <p class="form-switch">还没有账号？<button type="button" data-tab="register">立即注册</button></p>
+      </form>
+
+      <!-- 注册表单 -->
+      <form id="registerForm" class="auth-form" hidden>
+        <div class="avatar-picker">
+          <label class="avatar-preview" for="regAvatar" title="点击上传头像">
+            <img id="regAvatarPreview" alt="头像预览">
+            <span class="avatar-plus">＋</span>
+          </label>
+          <div class="avatar-hint">
+            <strong>设置头像</strong>
+            <span>点击左侧上传（JPG / PNG，自动裁剪）</span>
+          </div>
+          <input id="regAvatar" type="file" accept="image/*" hidden>
+        </div>
+        <div class="form-group">
+          <label for="regName">昵称</label>
+          <input id="regName" type="text" placeholder="想叫什么名字？" required maxlength="24">
+        </div>
+        <div class="form-group">
+          <label for="regEmail">QQ 邮箱</label>
+          <input id="regEmail" type="email" placeholder="你的QQ号@qq.com" required>
+          <small class="field-hint">仅支持 @qq.com 邮箱</small>
+        </div>
+        <div class="form-group">
+          <label for="regPassword">密码</label>
+          <input id="regPassword" type="password" placeholder="至少 6 位" required minlength="6">
+        </div>
+        <div class="form-group">
+          <label for="regConfirm">确认密码</label>
+          <input id="regConfirm" type="password" placeholder="再次输入密码" required minlength="6">
+        </div>
+        <p id="registerError" class="form-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block">创建账号</button>
+        <p class="form-switch">已有账号？<button type="button" data-tab="login">去登录</button></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== 发布模组弹窗 ===== -->
+  <div id="publishModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2>发布模组</h2>
+        <p>分享你的作品给社区</p>
+      </div>
+      <form id="publishForm" class="publish-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="pubCategory">模组分类 <span class="req">*</span></label>
+            <select id="pubCategory" required></select>
+          </div>
+          <div class="form-group">
+            <label for="pubVersion">版本号</label>
+            <input id="pubVersion" type="text" placeholder="如 v1.0.0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="pubTitle">模组名称 <span class="req">*</span></label>
+          <input id="pubTitle" type="text" placeholder="给你的模组起个名字" required maxlength="60">
+        </div>
+        <div class="form-group">
+          <label for="pubDesc">简介 <span class="req">*</span></label>
+          <textarea id="pubDesc" rows="4" placeholder="介绍一下你的模组有什么特色..." required maxlength="1000"></textarea>
+          <small class="field-hint"><span id="pubDescCount">0</span>/1000</small>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="pubDownload">下载链接</label>
+            <input id="pubDownload" type="url" placeholder="https://github.com/... 或网盘链接">
+          </div>
+          <div class="form-group">
+            <label for="pubCover">封面图片链接（可选）</label>
+            <input id="pubCover" type="url" placeholder="https://... 留空使用分类默认图">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="pubTags">标签（用逗号分隔）</label>
+          <input id="pubTags" type="text" placeholder="例如: 多人, 画质, 冒险">
+        </div>
+        <p id="publishError" class="form-error" hidden></p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close>取消</button>
+          <button type="submit" class="btn btn-primary">发布模组</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== 模组详情弹窗 ===== -->
+  <div id="detailModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg detail-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div id="detailContent"></div>
+    </div>
+  </div>
+
+  <!-- ===== 个人中心弹窗 ===== -->
+  <div id="profileModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg profile-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div id="profileContent"></div>
+    </div>
+  </div>
+
+  <!-- 提示条 -->
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
