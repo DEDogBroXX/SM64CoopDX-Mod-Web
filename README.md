@@ -1,6 +1,8 @@
 # SM64 Co-op DX 模组社区
 
 一个为 Super Mario 64 Co-op DX 玩家打造的模组分享网站，风格参考 [sm64coopdx.com](https://sm64coopdx.com)。纯静态站点，通过 GitHub Actions 自动部署到 GitHub Pages。
+网站:
+https://dedogbroxx.github.io/sm64coopdx-mod-web/index.html
 
 ## 功能
 
