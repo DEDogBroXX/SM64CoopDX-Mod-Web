@@ -21,7 +21,29 @@
     mods: 'sm64mods_mods',
     session: 'sm64mods_session',
     notifs: 'sm64mods_notifications',
+    seedVersion: 'sm64mods_seed_version',
   };
+
+  // DEDogBroXX 的官方作品（首次加载写入，之后不重复）
+  const OFFICIAL_USER = {
+    id: 'official-dedogbroxx', name: 'DEDogBroXX', email: '', passwordHash: '',
+    region: '中国', status: 'Romhack 移植作者', following: [], isOfficial: true,
+    createdAt: Date.now() - 1000*60*60*24*365,
+  };
+  const GH = 'https://github.com/DEDogBroXX/';
+  const DAY = 86400000;
+  const OFFICIAL_MODS = [
+    { id: 'of-puzzlebox', category: 'romhack', title: 'Puzzlebox 64', version: 'v1.0', download: GH+'Puzzlebox-64', tags: ['解谜','关卡','移植'], desc: '中国改版作者 Bramblewood 利用物理与化学知识设计的关卡，需要深入思考才能通关。zmzmka 修复了 EEP 命名，并将暂停传送改为主地图。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*2 },
+    { id: 'of-normal', category: 'romhack', title: 'A Normal ROM Hack', version: 'v1.0', download: GH+'SM64CoopDX_Mod-A-NORMAL-ROM-HACK', tags: ['关卡','移植'], desc: 'Torbi 制作的常规 ROM Hack，包含森林地图模型（B3313）、SMW 城堡音乐重制、Do the Mario 重混、Koopa 主题金属混音等内容。由 DogBro 移植。', createdAt: Date.now()-DAY*3 },
+    { id: 'of-cup', category: 'romhack', title: 'C-up Boost Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-C-up-Boost-Challenge', tags: ['挑战','练习','Demo'], desc: '适合新手练习 C-up boost（仰视镜头加速）的改版，目前处于体验版状态。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*4 },
+    { id: 'of-china', category: 'romhack', title: "Mario's Trip in China（马里奥中国行）", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Marios-Trip-in-China', tags: ['中国','关卡','移植'], desc: '第二部中国 SM64 改版，作者 LiuZijun 和 Mario104。你将游历中国各地，欣赏美景与灿烂文化，无需花费时间和金钱。由 DogBro 移植。', createdAt: Date.now()-DAY*5 },
+    { id: 'of-mariosturn', category: 'romhack', title: "Now It's Mario's Turn", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Now-Its-Marios-Turn', tags: ['Kaizo','关卡','135星'], desc: '马里奥被迫重玩路易吉和耀西早期关卡的 kaizo-lite 合集，共 135 星。这部被搁置的老改版在关卡编辑大师 LinCrash 的帮助下逐渐复苏。', createdAt: Date.now()-DAY*6 },
+    { id: 'of-slask', category: 'romhack', title: "Slask's Adventure Demo 1.7.1", version: '1.7.1', download: GH+'SM64CoopDX_Mod-Slasks-Adventure-Demo-1.7.1', tags: ['中国','关卡','Demo'], desc: '史上第一部中国 Super Mario 64 改版！许多关卡以中国文化为主题。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*7 },
+    { id: 'of-memphis', category: 'romhack', title: 'SM74EE Memphis Remix', version: 'v1.0', download: GH+'SM64CoopDX_Mod-SM74EE-Memphis-Remix', tags: ['高难度','SM74EE','移植'], desc: '基于 Lugmillord 的 Super Mario 74: Extreme Edition 二次改版，后期难度极高，几乎不是人类能打——而且不只是后期不可行。由 DogBro 移植。', createdAt: Date.now()-DAY*8 },
+    { id: 'of-starroad', category: 'romhack', title: 'Star Road Masters Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-Star_Road_Masters_Challenge', tags: ['Star Road','挑战','Demo'], desc: '以《Super Mario Star Road》为基础创意改编的 ROM hack，风格类似《SM64 Masters Challenge》，加入更多创新平台跳跃设计和剧情元素。目前为 2020 年末旧 Demo 版本。', createdAt: Date.now()-DAY*9 },
+    { id: 'of-releasio', category: 'romhack', title: 'Super Releasio 64', version: 'v1.0', download: GH+'SM64CoopDX_Mod-Super-Releasio-64', tags: ['Toad','硬核','移植'], desc: 'Kaze 打造的改版，玩家操控 Toad，在由 Toad 构成的关卡中聆听 Toad 之歌。Toad 的许多动作会瞬间获得极高速度。由 DogBro 移植。', createdAt: Date.now()-DAY*10 },
+    { id: 'of-cs-toad', category: 'cs', title: 'CS Astronaut Toad（宇航员奇诺比奥）', version: 'v1.0', download: GH+'SM64CoopDX-Mod-CS_Astronaut_Toad', tags: ['CS','角色','Toad'], desc: '为 sm64coopdx 制作的 CS 模组，宇航员造型的 Toad 角色。', createdAt: Date.now()-DAY*1 },
+  ];
 
   /* ---------- 状态 ---------- */
   let users = [];
@@ -81,6 +103,18 @@
       const sid = localStorage.getItem(KEYS.session);
       currentUser = sid ? users.find(u => u.id === sid) || null : null;
     } catch { currentUser = null; }
+
+    // 首次加载写入 DEDogBroXX 的官方作品（版本化，避免重复）
+    if (localStorage.getItem(KEYS.seedVersion) !== '1') {
+      if (!users.find(u => u.id === OFFICIAL_USER.id)) users.push({ ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') });
+      OFFICIAL_MODS.forEach(m => {
+        if (!mods.find(x => x.id === m.id)) {
+          mods.push({ ...m, authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] });
+        }
+      });
+      saveUsers(); saveMods();
+      localStorage.setItem(KEYS.seedVersion, '1');
+    }
   }
   function saveUsers()  { localStorage.setItem(KEYS.users, JSON.stringify(users)); }
   function saveMods()   { localStorage.setItem(KEYS.mods,  JSON.stringify(mods)); }
@@ -662,8 +696,9 @@
 
   /* ---------- 切换账号 ---------- */
   function openSwitchAccount() {
-    if (!users.length) return toast('还没有注册账号', true);
-    $('#switchList').innerHTML = users.map(u => `
+    const switchable = users.filter(u => !u.isOfficial);
+    if (!switchable.length) return toast('还没有注册账号', true);
+    $('#switchList').innerHTML = switchable.map(u => `
       <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-switch-user="${u.id}">
         <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
         <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(u.email)}</small></span>
