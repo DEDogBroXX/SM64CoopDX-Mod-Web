@@ -31,8 +31,17 @@
   }
   const REP = { 'Prefer': 'return=representation' };
   const UPSERT = { 'Prefer': 'resolution=merge-duplicates,return=representation' };
-  const dbFetchAll = table => sbRequest(table + '?select=*');
-  const dbFetch = (table, query) => sbRequest(table + '?' + query);
+  const DB_PAGE = 1000;
+  async function dbFetchAll(table) {
+    const out = [];
+    for (let from = 0; from < DB_PAGE * 500; from += DB_PAGE) {
+      const chunk = await sbRequest(table + '?select=*&order=id.asc&limit=' + DB_PAGE + '&offset=' + from);
+      if (!Array.isArray(chunk) || !chunk.length) break;
+      for (let i = 0; i < chunk.length; i++) out.push(chunk[i]);
+      if (chunk.length < DB_PAGE) break;
+    }
+    return out;
+  }
   const missingTables = new Set();
   async function fetchOptional(table) {
     if (missingTables.has(table)) return null;
@@ -309,6 +318,8 @@
   let dmPeerId = null, dmSearchQuery = '';
   let syncTimer = null, syncing = false, knownModIds = new Set(), knownNotifIds = new Set(), knownMsgIds = new Set();
   let searchTimer = null, searchComposing = false;
+  let draftGen = 0, keepModalsOnRoute = false, dmSearchTimer = null, findPlayerTimer = null;
+  let homeDirty = false, detailSig = '';
 
   
   const $  = (sel, root = document) => root.querySelector(sel);
@@ -316,8 +327,12 @@
   function escapeHtml(str) {
     return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  const plainCache = new Map();
   function plainDesc(text) {
-    return String(text || '')
+    const key = String(text || '');
+    const hit = plainCache.get(key);
+    if (hit !== undefined) return hit;
+    const out = key
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -328,29 +343,36 @@
       .replace(/[`*_~]+/g, '')
       .replace(/\s+/g, ' ')
       .trim();
+    if (plainCache.size > 600) plainCache.clear();
+    plainCache.set(key, out);
+    return out;
   }
-  const plainCache = new WeakMap();
-  function modPlain(m) {
-    let v = plainCache.get(m);
-    if (v === undefined) { v = plainDesc(m.desc); plainCache.set(m, v); }
-    return v;
-  }
+  function modPlain(m) { return plainDesc(m.desc); }
+  const mdCache = new Map();
   function renderMarkdown(src) {
-    let text = String(src || '').replace(/\r\n?/g, '\n');
+    const key = String(src || '');
+    const cached = mdCache.get(key);
+    if (cached !== undefined) return cached;
+    let text = key.replace(/\r\n?/g, '\n');
     const blocks = [];
     text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (m, lang, code) => {
       blocks.push('<pre class="md-code"><code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>');
       return '\u0000' + (blocks.length - 1) + '\u0000';
     });
+    const emph = s => s
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+      .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
     const inline = s2 => {
+      const slots = [];
+      const put = html => '\u0001' + (slots.push(html) - 1) + '\u0001';
       let h = escapeHtml(s2);
-      h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-      h = h.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" loading="lazy">');
-      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-      h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-      h = h.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
-      h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-      h = h.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+      h = h.replace(/`([^`\n]+)`/g, (m, code) => put('<code>' + code + '</code>'));
+      h = h.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (m, alt, url) => put('<img src="' + url + '" alt="' + alt + '" loading="lazy">'));
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => put('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + emph(label) + '</a>'));
+      h = emph(h);
+      h = h.replace(/\u0001(\d+)\u0001/g, (m, i) => slots[+i]);
       return h;
     };
     const isBlock = l => /^\u0000\d+\u0000$/.test(l) || /^#{1,6}\s+/.test(l) || /^\s*[-*+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l) || /^\s*>\s?/.test(l);
@@ -390,9 +412,13 @@
       while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlock(lines[i])) { para.push(inline(lines[i])); i++; }
       out.push('<p>' + para.join('<br>') + '</p>');
     }
-    return out.join('\n');
+    const html = out.join('\n');
+    if (mdCache.size > 160) mdCache.clear();
+    mdCache.set(key, html);
+    return html;
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
+  function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
 
   
   function dict(lang) { return (window.I18N && window.I18N[lang]) || window.I18N['zh-CN'] || {}; }
@@ -411,8 +437,13 @@
     document.documentElement.lang = uiLang;
     $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
     $$('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+    $$('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
     const d = dict(uiLang);
-    $('#langBtnLabel').textContent = (d.langName || '语言').replace(/ \(.*\)/, '').slice(0, 6);
+    const langName = (d.langName || '语言').replace(/ \(.*\)/, '');
+    const label = $('#langBtnLabel');
+    label.textContent = langName;
+    const langBtn = $('#langBtn');
+    if (langBtn) { langBtn.title = langName; langBtn.setAttribute('aria-label', langName); }
     localStorage.setItem(KEYS.lang, uiLang);
   }
   function catName(c) {
@@ -423,7 +454,19 @@
   function getCat(id) { return CATEGORIES.find(c => c.id === id) || CATEGORIES[0]; }
   function getUser(id) { return users.find(u => u.id === id) || null; }
   function isAdmin() { return !!(currentUser && (currentUser.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()); }
+  function canSeeMod(m) {
+    if (!m) return false;
+    if (!m.status || m.status === 'approved') return true;
+    return !!(currentUser && (isAdmin() || m.authorId === currentUser.id));
+  }
+  function canSeeUser(u) {
+    if (!u) return false;
+    if (u.approved !== false) return true;
+    return !!(isAdmin() || (currentUser && currentUser.id === u.id));
+  }
+  function visibleMods() { return mods.filter(canSeeMod); }
 
+  const dateFmtCache = new Map();
   function formatDate(ts) {
     const diff = Date.now() - ts;
     const min = 60000, hour = 3600000, day = 86400000;
@@ -433,18 +476,31 @@
     if (diff < day * 30) return Math.floor(diff / day) + ' ' + t('day_ago');
     const tz = (currentUser && currentUser.timezone) || 'Asia/Shanghai';
     try {
-      return new Intl.DateTimeFormat(uiLang, { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ts));
+      const ck = uiLang + '|' + tz;
+      let fmt = dateFmtCache.get(ck);
+      if (!fmt) {
+        fmt = new Intl.DateTimeFormat(uiLang, { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit' });
+        dateFmtCache.set(ck, fmt);
+      }
+      return fmt.format(new Date(ts));
     } catch (e) {
       const d = new Date(ts);
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     }
   }
   function formatNum(n) { return n >= 10000 ? (n/10000).toFixed(1) + 'w' : String(n); }
+  const avatarCache = new Map();
   function defaultAvatar(name) {
-    const initial = escapeHtml((name || '?').trim().charAt(0).toUpperCase() || '?');
-    const hue = [...(name||'?')].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+    const raw = String(name || '?').trim() || '?';
+    let cached = avatarCache.get(raw);
+    if (cached) return cached;
+    const initial = escapeHtml((Array.from(raw)[0] || '?').toUpperCase());
+    const hue = [...raw].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,55%)"/><stop offset="1" stop-color="hsl(${(hue+50)%360},70%,42%)"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><text x="50" y="50" dy=".35em" text-anchor="middle" font-family="Arial" font-size="46" font-weight="bold" fill="#fff">${initial}</text></svg>`;
-    return 'data:image/svg+xml,' + encodeURIComponent(svg);
+    cached = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    if (avatarCache.size > 400) avatarCache.clear();
+    avatarCache.set(raw, cached);
+    return cached;
   }
   function resizeImage(file, size, cb) {
     if (!file) return cb(null);
@@ -567,25 +623,35 @@
     return blocked.includes(domain) || /^(tmp|temp|test|fake|trash|spam|throwaway|noreply|no-reply)$/i.test(domain.split('.')[0]);
   }
 
-  function openModal(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
+  function syncBodyOverflow() {
+    const lb = $('#lightbox');
+    const open = $$('.modal').some(m => !m.hidden) || !!(lb && !lb.hidden);
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+  function openModal(id) { $('#' + id).hidden = false; syncBodyOverflow(); }
   function closeModal(id) {
     $('#' + id).hidden = true;
-    if ($$('.modal').every(m => m.hidden)) { document.body.style.overflow = ''; $('#notifPanel').hidden = true; $('#langPanel').hidden = true; }
+    if ($$('.modal').every(m => m.hidden)) { $('#notifPanel').hidden = true; $('#langPanel').hidden = true; }
+    syncBodyOverflow();
   }
   function closeAllModals() {
     $$('.modal').forEach(m => m.hidden = true);
     $('#notifPanel').hidden = true; $('#langPanel').hidden = true;
-    document.body.style.overflow = '';
+    syncBodyOverflow();
   }
-  let toastTimer;
+  let toastTimer, toastHideTimer;
   function toast(msg, isError = false, ms = 2600) {
     const el = $('#toast');
+    clearTimeout(toastTimer);
+    clearTimeout(toastHideTimer);
     el.textContent = msg;
     el.classList.toggle('error', isError);
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('show'));
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.hidden = true, 250); }, ms);
+    toastTimer = setTimeout(() => {
+      el.classList.remove('show');
+      toastHideTimer = setTimeout(() => { el.hidden = true; }, 250);
+    }, ms);
   }
   function requireLogin() {
     if (currentUser) return true;
@@ -601,6 +667,10 @@
   async function pushNotificationsForFollowers(mod) {
     let latestUsers = users;
     try { latestUsers = (await dbFetchAll('users')).map(rowToUser); users = latestUsers; } catch (e) {}
+    if (currentUser) {
+      const me = latestUsers.find(u => u.id === currentUser.id);
+      if (me) currentUser = me;
+    }
     const list = [];
     latestUsers.forEach(u => {
       if ((u.following || []).includes(currentUser.id) && u.id !== currentUser.id) {
@@ -672,9 +742,23 @@
   async function refreshUsersFromDB() {
     try {
       const rows = await dbFetchAll('users');
-      if (Array.isArray(rows) && rows.length) { users = rows.map(rowToUser); return true; }
+      if (Array.isArray(rows) && rows.length) {
+        users = rows.map(rowToUser);
+        if (currentUser) {
+          const me = users.find(u => u.id === currentUser.id);
+          if (me) currentUser = me;
+        }
+        return true;
+      }
     } catch (e) {}
     return false;
+  }
+  function resetRegAvatar() {
+    pendingAvatar = null;
+    const input = $('#regAvatar'), img = $('#regAvatarPreview'), plus = $('.avatar-plus');
+    if (input) input.value = '';
+    if (img) { img.src = ''; img.classList.remove('has-avatar'); }
+    if (plus) plus.style.display = '';
   }
   async function handleRegister(e) {
     e.preventDefault();
@@ -703,9 +787,7 @@
     try { await dbInsert('users', userToRow(user)); }
     catch (err) { return showError('#registerError', '注册失败：' + err.message); }
     users.push(user);
-    pendingAvatar = null;
-    $('#regAvatar').value = ''; $('#regAvatarPreview').src = '';
-    $('#regAvatarPreview').classList.remove('has-avatar');
+    resetRegAvatar();
     $('#registerForm').reset();
     if (isAdmin) {
       currentUser = user; dmPeerId = null; saveSession(); rememberAccount(user);
@@ -747,21 +829,26 @@
   }
   async function handleDeleteAccount() {
     if (!currentUser) return;
-    if (!confirm(`确定注销账号「${currentUser.name}」吗？\n你的所有模组、关注和数据都会被删除，无法恢复。`)) return;
+    if (!confirm(t('delete_account_confirm', { name: currentUser.name }))) return;
     const id = currentUser.id;
+    const myTopicIds = forumTopics.filter(x => x.authorId === id).map(x => x.id);
+    const myModIds = mods.filter(m => m.authorId === id).map(m => m.id);
     try {
       await Promise.all([
         dbDelete('users', id),
         dbDeleteWhere('mods', 'author_id', id),
         dbDeleteWhere('notifications', 'to_user_id', id),
         dbDeleteWhere('notifications', 'from_user_id', id),
+        dbDeleteWhere('mod_comments', 'user_id', id).catch(() => {}),
+        dbDeleteWhere('forum_posts', 'author_id', id).catch(() => {}),
+        dbDeleteWhere('direct_messages', 'sender_id', id).catch(() => {}),
+        dbDeleteWhere('direct_messages', 'receiver_id', id).catch(() => {}),
+        ...myModIds.map(mid => dbDeleteWhere('mod_comments', 'mod_id', mid).catch(() => {})),
       ]);
-      try {
-        await Promise.all([
-          dbDeleteWhere('direct_messages', 'sender_id', id),
-          dbDeleteWhere('direct_messages', 'receiver_id', id),
-        ]);
-      } catch (e) {}
+      for (const tid of myTopicIds) {
+        await dbDeleteWhere('forum_posts', 'topic_id', tid).catch(() => {});
+        await dbDelete('forum_topics', tid).catch(() => {});
+      }
       const affected = users.filter(u => (u.following || []).includes(id));
       for (const u of affected) {
         const nf = (u.following || []).filter(x => x !== id);
@@ -770,11 +857,15 @@
       }
     } catch (e) { toast('注销失败，请重试：' + e.message, true); return; }
     mods = mods.filter(m => m.authorId !== id);
+    comments = comments.filter(c => c.userId !== id && !myModIds.includes(c.modId));
     notifications = notifications.filter(n => n.toUserId !== id && n.fromUserId !== id);
     messages = messages.filter(m => m.senderId !== id && m.receiverId !== id);
+    forumTopics = forumTopics.filter(x => x.authorId !== id);
+    forumPosts = forumPosts.filter(p => p.authorId !== id && !myTopicIds.includes(p.topicId));
     users = users.filter(u => u.id !== id);
-    forgetAccount(id); currentUser = null; saveSession(); closeAllModals(); renderAll();
-    toast('账号已注销');
+    forgetAccount(id); currentUser = null; saveSession(); closeAllModals();
+    if (currentView !== 'home') goHome();
+    renderAll(); toast('账号已注销');
   }
 
   
@@ -782,28 +873,28 @@
   async function toggleFollow(userId) {
     if (!requireLogin()) return;
     if (userId === currentUser.id) return;
-    currentUser.following = currentUser.following || [];
-    const i = currentUser.following.indexOf(userId);
-    let msg;
-    if (i > -1) { currentUser.following.splice(i, 1); msg = '已取消关注'; }
-    else { currentUser.following.push(userId); msg = '关注成功，TA 发新模组时会通知你'; }
-    try { await dbUpdate('users', currentUser.id, { following: currentUser.following }); }
-    catch (e) { toast('操作失败，请重试', true); return; }
+    const cur = currentUser.following || [];
+    const wasFollowing = cur.includes(userId);
+    const next = wasFollowing ? cur.filter(x => x !== userId) : [...cur, userId];
+    try { await dbUpdate('users', currentUser.id, { following: next }); }
+    catch (e) { toast(t('action_fail'), true); return; }
+    currentUser.following = next;
     if (viewingUserId === userId) renderUserProfile();
-    toast(msg);
+    toast(wasFollowing ? t('user_unfollow_ok') : t('user_follow_ok'));
   }
 
   
   function renderCategories() {
     const counts = {};
-    mods.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
-    const allTab = `<button class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all" style="--cat-color:var(--star)" role="tab">${escapeHtml(t('cat_all'))}<span class="cat-count">${mods.length}</span></button>`;
+    const vis = visibleMods();
+    vis.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
+    const allTab = `<button class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all" style="--cat-color:var(--star)" role="tab" aria-selected="${activeCategory === 'all'}">${escapeHtml(t('cat_all'))}<span class="cat-count">${vis.length}</span></button>`;
     const tabs = CATEGORIES.map(c =>
-      `<button class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat-color:${c.color}" role="tab">${escapeHtml(catName(c))}<span class="cat-count">${counts[c.id] || 0}</span></button>`
+      `<button class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat-color:${c.color}" role="tab" aria-selected="${activeCategory === c.id}">${escapeHtml(catName(c))}<span class="cat-count">${counts[c.id] || 0}</span></button>`
     ).join('');
     $('#categoryTabs').innerHTML = allTab + tabs;
     $('#categoryCards').innerHTML = CATEGORIES.map(c =>
-      `<div class="category-card" data-cat="${c.id}" style="--cat-color:${c.color}">
+      `<div class="category-card" data-cat="${c.id}" style="--cat-color:${c.color}" role="button" tabindex="0">
         <h3>${escapeHtml(catName(c))}</h3>
         <p>${escapeHtml(t(c.descKey))}</p>
         <span class="cc-count">${counts[c.id] || 0} ${escapeHtml(t('stat_mods'))} →</span>
@@ -811,15 +902,12 @@
     ).join('');
   }
   function getFilteredMods() {
-    const admin = isAdmin();
-    let list = mods.filter(m => {
-      if (!admin && m.status && m.status !== 'approved') {
-        if (!(currentUser && m.authorId === currentUser.id)) return false;
-      }
-      const catOk = activeCategory === 'all' || m.category === activeCategory;
-      const q = searchQuery.trim().toLowerCase();
-      const searchOk = !q || `${m.title} ${modPlain(m)} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
-      return catOk && searchOk;
+    const q = searchQuery.trim().toLowerCase();
+    const list = mods.filter(m => {
+      if (!canSeeMod(m)) return false;
+      if (activeCategory !== 'all' && m.category !== activeCategory) return false;
+      if (!q) return true;
+      return `${m.title} ${modPlain(m)} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
     });
     list.sort((a, b) => {
       if (sortBy === 'popular') return (b.downloads||0) - (a.downloads||0);
@@ -835,8 +923,9 @@
   }
   function modCardHTML(m) {
     const cat = getCat(m.category);
+    const id = escapeHtml(m.id);
     const tags = (m.tags || []).slice(0, 3).map(t2 => `<span class="mod-tag">#${escapeHtml(t2)}</span>`).join('');
-    return `<article class="mod-card" data-id="${m.id}" style="--cat-color:${cat.color}" tabindex="0">
+    return `<article class="mod-card" data-id="${id}" style="--cat-color:${cat.color}" tabindex="0">
       <div class="mod-cover" style="--cover-bg:${cat.bg}">${coverHTML(m)}
         <span class="mod-badge">${escapeHtml(catName(cat))}</span>
         ${m.status === 'pending' ? `<span class="mod-version mod-status-pending">${escapeHtml(t('status_pending'))}</span>` : ''}
@@ -848,8 +937,8 @@
         <div class="mod-desc">${escapeHtml(modPlain(m).slice(0, 160))}</div>
         <div class="mod-tags">${tags}</div>
         <div class="mod-meta">
-          <span class="mod-author" data-user="${m.authorId}" title="查看资料" style="cursor:pointer"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt=""><span>${escapeHtml(m.authorName)}</span></span>
-          <div class="mod-stats"><span>${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span><span>${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span></div>
+          <span class="mod-author" data-user="${escapeHtml(m.authorId)}" title="${escapeHtml(t('detail_author_tip'))}" style="cursor:pointer"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt="" loading="lazy" decoding="async"><span>${escapeHtml(m.authorName)}</span></span>
+          <div class="mod-stats"><span data-stat-dl="${id}">${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span><span data-stat-lk="${id}">${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span></div>
         </div>
       </div>
     </article>`;
@@ -863,12 +952,38 @@
     if (end < pages) { if (end < pages - 1) items.push('...'); items.push(pages); }
     const nums = items.map(n => n === '...'
       ? '<span class="page-dots">...</span>'
-      : `<button type="button" class="page-btn ${n === currentPage ? 'active' : ''}" data-page="${n}">${n}</button>`).join('');
+      : `<button type="button" class="page-btn ${n === currentPage ? 'active' : ''}" data-page="${n}"${n === currentPage ? ' aria-current="page"' : ''}>${n}</button>`).join('');
     return `<button type="button" class="page-btn page-nav" data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''}>${escapeHtml(t('page_prev'))}</button>${nums}<button type="button" class="page-btn page-nav" data-page="${currentPage + 1}" ${currentPage >= pages ? 'disabled' : ''}>${escapeHtml(t('page_next'))}</button><span class="page-info">${escapeHtml(t('page_info', { page: currentPage, pages, total }))}</span>`;
+  }
+  function updateHeroStats() {
+    const statMods = $('#statMods'), statUsers = $('#statUsers'), statCats = $('#statCats');
+    if (statMods) statMods.textContent = visibleMods().length;
+    if (statUsers) statUsers.textContent = users.filter(u => !u.isOfficial && u.approved !== false).length;
+    if (statCats) statCats.textContent = CATEGORIES.length;
+  }
+  function syncModStatsDOM() {
+    const map = new Map(mods.map(m => [m.id, m]));
+    $$('[data-stat-dl]').forEach(el => {
+      const m = map.get(el.dataset.statDl);
+      if (m) el.textContent = t('mod_stat_downloads') + ' ' + formatNum(m.downloads || 0);
+    });
+    $$('[data-stat-lk]').forEach(el => {
+      const m = map.get(el.dataset.statLk);
+      if (m) el.textContent = t('mod_stat_likes') + ' ' + formatNum(m.likes || 0);
+    });
+    $$('[data-like]').forEach(btn => {
+      const m = map.get(btn.dataset.like);
+      if (!m) return;
+      const liked = isLiked(m);
+      btn.classList.toggle('liked', liked);
+      btn.textContent = liked ? t('detail_liked') : t('detail_like');
+    });
   }
   function renderMods() {
     const grid = $('#modGrid');
     const pg = $('#pagination');
+    const tabsBox = $('#categoryTabs');
+    if (tabsBox) tabsBox.hidden = !!searchQuery.trim();
     if (loading) {
       grid.innerHTML = `<div class="loading-state">${escapeHtml(t('loading'))}</div>`;
       $('#emptyState').hidden = true;
@@ -882,7 +997,7 @@
       if (pg) { pg.hidden = true; pg.innerHTML = ''; }
       $('#emptyText').textContent = offline
         ? t('load_offline')
-        : (mods.length === 0 ? t('empty_site') : (searchQuery ? t('search_no_result', { q: searchQuery }) : t('empty_text')));
+        : (visibleMods().length === 0 ? t('empty_site') : (searchQuery ? t('search_no_result', { q: searchQuery }) : t('empty_text')));
       currentPage = 1;
     } else {
       const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -896,9 +1011,7 @@
         else { pg.hidden = true; pg.innerHTML = ''; }
       }
     }
-    $('#statMods').textContent = mods.length;
-    $('#statUsers').textContent = users.filter(u => !u.isOfficial).length;
-    const statCats = $('#statCats'); if (statCats) statCats.textContent = CATEGORIES.length;
+    updateHeroStats();
   }
   function renderUserArea() {
     if (currentUser) {
@@ -923,7 +1036,7 @@
   }
 
   
-  function resetDraft() { draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; cropImg = null; }
+  function resetDraft() { draftGen++; draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; cropImg = null; }
   function syncRepostUI() {
     const cb = $('#pubRepost');
     const input = $('#pubRepostSource');
@@ -943,27 +1056,29 @@
     const url = prompt('请输入视频链接：', '');
     if (!url) return;
     const clean = url.trim();
-    if (!/^https?:\/\//i.test(clean)) return toast('链接需以 http:// 或 https:// 开头', true);
+    if (!/^https?:\/\//i.test(clean)) return toast(t('link_invalid'), true);
     draftVideos.push({ type: 'link', name: clean, url: clean });
     renderDraftVideos();
   }
   async function addVideos(files) {
-    const MAX = 50 * 1024 * 1024; 
+    const MAX = 50 * 1024 * 1024;
+    const gen = draftGen;
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('video/')) continue;
       if (file.size > MAX) {
-        toast('「' + file.name + '」超过 50MB，请改用视频链接（如 B 站 / 直链）', true);
+        toast(t('file_too_large', { name: file.name }), true);
         continue;
       }
       const item = { type: 'file', name: file.name, url: '', uploading: true };
       draftVideos.push(item); renderDraftVideos();
       const path = 'mod-videos/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_');
       const url = await uploadFile(path, file);
+      if (gen !== draftGen) return;
       item.uploading = false;
       if (url) { item.url = url; }
       else {
-        
         const link = prompt('视频「' + file.name + '」上传失败（可能未创建 mod-videos 存储桶或文件过大），请贴视频外链（留空则跳过）：', '');
+        if (gen !== draftGen) return;
         if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
         else { draftVideos = draftVideos.filter(x => x !== item); }
       }
@@ -987,22 +1102,25 @@
   function addLinkRow() {
     const url = prompt('请输入 mod 链接：', '');
     if (!url) return;
-    if (!/^https?:\/\//i.test(url)) return toast('链接需以 http:// 或 https:// 开头', true);
+    if (!/^https?:\/\//i.test(url)) return toast(t('link_invalid'), true);
     draftFiles.push({ type: 'link', name: url, url });
     renderDraftFiles();
   }
   async function addFiles(files) {
     const MAX = 50 * 1024 * 1024;
+    const gen = draftGen;
     for (const file of Array.from(files)) {
-      if (file.size > MAX) { toast('「' + file.name + '」超过 50MB，无法上传', true); continue; }
+      if (file.size > MAX) { toast(t('file_too_large', { name: file.name }), true); continue; }
       const item = { type: 'file', name: file.name, url: '', uploading: true };
       draftFiles.push(item); renderDraftFiles();
       const path = 'mod-files/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_');
       const url = await uploadFile(path, file);
+      if (gen !== draftGen) return;
       item.uploading = false;
       if (url) { item.url = url; }
       else {
         const link = prompt('「' + file.name + '」上传失败（可能存储已满），请改用外链地址（留空则跳过）：', '');
+        if (gen !== draftGen) return;
         if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
         else { draftFiles = draftFiles.filter(x => x !== item); }
       }
@@ -1010,18 +1128,21 @@
     }
   }
   async function addImages(files) {
+    const gen = draftGen;
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue;
       const path = 'mod-images/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_');
       const url = await uploadFile(path, file);
+      if (gen !== draftGen) return;
       if (url) { draftImages.push(url); }
       else {
-        
         const link = prompt('图片「' + file.name + '」上传失败，请输入图片外链（留空则用本地预览）：', '');
+        if (gen !== draftGen) return;
         if (link && /^https?:\/\//i.test(link)) draftImages.push(link);
         else {
           const reader = new FileReader();
           await new Promise(res => { reader.onload = ev => { draftImages.push(ev.target.result); res(); }; reader.readAsDataURL(file); });
+          if (gen !== draftGen) return;
         }
       }
       renderDraftImages();
@@ -1041,14 +1162,21 @@
     syncRepostUI();
     const select = $('#pubCategory');
     if (!select.options.length || select.options.length !== CATEGORIES.length + 1) {
-      select.innerHTML = '<option value="">请选择分类</option>' + CATEGORIES.map(c => `<option value="${c.id}">${c.icon} ${escapeHtml(catName(c))}</option>`).join('');
+      select.innerHTML = `<option value="">${escapeHtml(t('pub_select_category'))}</option>` + CATEGORIES.map(c => `<option value="${c.id}">${escapeHtml(catName(c))}</option>`).join('');
     } else {
-      $$('#pubCategory option').forEach((o, i) => { if (i > 0) o.textContent = CATEGORIES[i-1].icon + ' ' + catName(CATEGORIES[i-1]); });
+      const opts = $$('#pubCategory option');
+      if (opts[0]) opts[0].textContent = t('pub_select_category');
+      opts.forEach((o, i) => { if (i > 0 && CATEGORIES[i-1]) o.textContent = catName(CATEGORIES[i-1]); });
     }
     renderDraftFiles(); renderDraftImages(); renderDraftVideos();
     $('#pubCoverPreview').src = ''; $('#pubCoverPreview').classList.remove('has-cover');
+    const headTitle = $('#publishModal .modal-head h2');
+    const submitBtn = form.querySelector('button[type=submit]');
     if (mod) {
-      $('#publishModal .modal-head h2').textContent = t('detail_edit');
+      headTitle.textContent = t('detail_edit');
+      headTitle.dataset.i18n = 'detail_edit';
+      submitBtn.textContent = t('pub_save');
+      submitBtn.dataset.i18n = 'pub_save';
       $('#pubCategory').value = mod.category;
       $('#pubVersion').value = mod.version || '';
       $('#pubTitle').value = mod.title;
@@ -1062,10 +1190,11 @@
       draftImages = (mod.images || []).slice();
       draftVideos = (mod.videos || []).filter(Boolean).map(v => typeof v === 'string' ? { type: 'link', name: v, url: v } : { ...v });
       renderDraftFiles(); renderDraftImages(); renderDraftVideos();
-      form.querySelector('button[type=submit]').textContent = t('pub_save');
     } else {
-      $('#publishModal .modal-head h2').textContent = t('pub_title');
-      form.querySelector('button[type=submit]').textContent = t('pub_submit');
+      headTitle.textContent = t('pub_title');
+      headTitle.dataset.i18n = 'pub_title';
+      submitBtn.textContent = t('pub_submit');
+      submitBtn.dataset.i18n = 'pub_submit';
     }
     openModal('publishModal');
   }
@@ -1078,11 +1207,10 @@
     const coverInput = $('#pubCover').value.trim();
     const tags = $('#pubTags').value.split(/[,，]/).map(x => x.trim()).filter(Boolean).slice(0, 6);
     $('#publishError').hidden = true;
-    if (!category) return showError('#publishError', '请选择模组分类');
-    if (!title) return showError('#publishError', '请输入模组名称');
-    if (!desc) return showError('#publishError', '请输入模组简介');
-    if (draftFiles.some(f => f.uploading)) return showError('#publishError', '文件还在上传中，请稍候');
-    if (draftVideos.some(v => v.uploading)) return showError('#publishError', '视频还在上传中，请稍候');
+    if (!category) return showError('#publishError', t('pub_err_category'));
+    if (!title) return showError('#publishError', t('pub_err_title'));
+    if (!desc) return showError('#publishError', t('pub_err_desc'));
+    if (draftFiles.some(f => f.uploading) || draftVideos.some(v => v.uploading)) return showError('#publishError', t('pub_err_uploading'));
     const validFiles = draftFiles.filter(f => f.url);
     const validVideos = draftVideos.filter(v => v && v.url && /^https?:\/\//i.test(v.url))
       .map(v => ({ type: v.type === 'file' ? 'file' : 'link', name: v.name || '', url: v.url }));
@@ -1091,7 +1219,7 @@
     if (pendingCover) {
       const url = await uploadFile('mod-images/' + uid() + '-cover.jpg', pendingCover);
       if (url) cover = url;
-      else if (!cover) return showError('#publishError', '封面上传失败，请填写封面图片链接');
+      else if (!cover) return showError('#publishError', t('pub_err_cover'));
     }
     const version = $('#pubVersion').value.trim();
     const isRepost = $('#pubRepost').checked;
@@ -1104,14 +1232,17 @@
     const admin = isAdmin();
     if (editingModId) {
       const mod = mods.find(m => m.id === editingModId);
-      if (mod && (mod.authorId === currentUser.id || admin)) {
-        const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, videos: validVideos, updated_at: Date.now(), is_repost: isRepost, repost_source: repostSource };
-        try { videosDropped = !(await dbSaveMod('update', mod.id, patch, validVideos.length)); }
-        catch (err) { return showError('#publishError', '保存失败：' + err.message); }
-        Object.assign(mod, data, { updatedAt: Date.now() });
-        if (videosDropped) mod.videos = [];
-        toast(t('pub_save') + (videosDropped ? t('video_not_saved') : ''), videosDropped);
-      }
+      if (!mod || !(mod.authorId === currentUser.id || admin)) return showError('#publishError', t('detail_not_found'));
+      const resubmit = mod.status === 'rejected' && !admin;
+      const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, videos: validVideos, updated_at: Date.now(), is_repost: isRepost, repost_source: repostSource };
+      if (resubmit) Object.assign(patch, { status: 'pending', reject_reason: '', reviewed_at: 0 });
+      try { videosDropped = !(await dbSaveMod('update', mod.id, patch, validVideos.length)); }
+      catch (err) { return showError('#publishError', '保存失败：' + err.message); }
+      Object.assign(mod, data, { updatedAt: Date.now() });
+      if (resubmit) { mod.status = 'pending'; mod.rejectReason = ''; mod.reviewedAt = 0; }
+      if (videosDropped) mod.videos = [];
+      if (resubmit) toast(t('mod_review_required'), false, 3600);
+      else toast(t('pub_save') + (videosDropped ? t('video_not_saved') : ''), false);
     } else {
       const newMod = {
         id: uid(), ...data,
@@ -1149,13 +1280,13 @@
   }
   async function deleteMod(id) {
     const mod = mods.find(m => m.id === id);
-    if (!mod || !currentUser || mod.authorId !== currentUser.id) return;
-    if (!confirm(`确定要删除「${mod.title}」吗？此操作无法撤销。`)) return;
+    if (!mod || !currentUser || !(mod.authorId === currentUser.id || isAdmin())) return;
+    if (!confirm(t('delete_mod_confirm', { title: mod.title }))) return;
     try {
       await dbDelete('mods', id);
       await dbDeleteWhere('notifications', 'mod_id', id);
       await dbDeleteWhere('mod_comments', 'mod_id', id).catch(() => {});
-    } catch (e) { toast('删除失败，请重试', true); return; }
+    } catch (e) { toast(t('action_fail'), true); return; }
     const wasViewing = currentDetailId === id;
     mods = mods.filter(m => m.id !== id);
     notifications = notifications.filter(n => n.modId !== id);
@@ -1198,11 +1329,11 @@
     if (!/^https?:\/\//i.test(url)) return '';
     const bv = url.match(/bilibili\.com\/video\/(BV[0-9A-Za-z]+)/i);
     if (bv) {
-      return videoFacadeHTML(`https://player.bilibili.com/player.html?bvid=${bv[1]}&autoplay=0`, 'Bilibili 视频');
+      return videoFacadeHTML(`https://player.bilibili.com/player.html?bvid=${bv[1]}&autoplay=0`, 'Bilibili');
     }
     const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
     if (yt) {
-      return videoFacadeHTML(`https://www.youtube.com/embed/${yt[1]}`, 'YouTube 视频');
+      return videoFacadeHTML(`https://www.youtube.com/embed/${yt[1]}`, 'YouTube');
     }
     if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url) || /\/storage\/v1\/object\/public\/mod-videos\//i.test(url)) {
       return `<div class="video-frame"><video src="${escapeHtml(url)}" controls preload="metadata" playsinline></video></div>`;
@@ -1228,6 +1359,7 @@
     iframe.src = src;
     iframe.title = el.getAttribute('data-video-title') || '';
     iframe.setAttribute('frameborder', '0');
+    iframe.setAttribute('allow', 'fullscreen; encrypted-media; picture-in-picture');
     iframe.setAttribute('allowfullscreen', '');
     iframe.setAttribute('referrerpolicy', 'no-referrer');
     frame.appendChild(iframe);
@@ -1237,12 +1369,25 @@
   function parseRoute() {
     const h = location.hash || '';
     let m = h.match(/^#\/mod\/(.+)$/);
-    if (m) return { view: 'mod', id: decodeURIComponent(m[1]) };
+    if (m) return { view: 'mod', id: safeDecode(m[1]) };
     m = h.match(/^#\/user\/(.+)$/);
-    if (m) return { view: 'user', id: decodeURIComponent(m[1]) };
-    return { view: 'home', anchor: h && h !== '#/' ? h.replace(/^#/, '') : '' };
+    if (m) return { view: 'user', id: safeDecode(m[1]) };
+    return { view: 'home', anchor: h && h !== '#/' ? safeDecode(h.replace(/^#/, '')) : '' };
   }
   let currentView = 'home';
+  let searchJump = false;
+  function revealExplore() {
+    if (currentView !== 'home') return;
+    const exp = $('#explore');
+    if (!exp) return;
+    const top = exp.getBoundingClientRect().top;
+    if (top >= 0 && top <= 96) return;
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    exp.scrollIntoView({ block: 'start' });
+    root.style.scrollBehavior = prev;
+  }
   function showPageView(view) {
     const home = document.querySelector('.hero');
     const homeSections = $('#homeSections');
@@ -1270,6 +1415,9 @@
     else location.hash = target;
   }
   function applyRoute() {
+    const keep = keepModalsOnRoute;
+    keepModalsOnRoute = false;
+    if (!keep) { closeLightbox(); closeAllModals(); }
     const r = parseRoute();
     if (r.view === 'mod') {
       if (currentView === 'home') homeScrollY = window.scrollY;
@@ -1291,7 +1439,12 @@
     const wasPage = currentView !== 'home';
     currentView = 'home';
     showPageView('home');
-    if (r.anchor) {
+    if (homeDirty) { homeDirty = false; renderCategories(); renderMods(); }
+    const jump = searchJump;
+    searchJump = false;
+    if (jump) {
+      revealExplore();
+    } else if (r.anchor) {
       const el = document.getElementById(r.anchor);
       if (el) el.scrollIntoView({ behavior: wasPage ? 'auto' : 'smooth', block: 'start' });
     } else if (wasPage) {
@@ -1333,25 +1486,52 @@
       </div>
     </div>`;
   }
+  function captureEditableFocus(root) {
+    const ae = document.activeElement;
+    if (!ae || !root.contains(ae) || !ae.id) return null;
+    if (ae.tagName !== 'TEXTAREA' && ae.tagName !== 'INPUT') return null;
+    return { id: ae.id, start: ae.selectionStart, end: ae.selectionEnd, value: ae.value };
+  }
+  function restoreEditableFocus(s) {
+    if (!s) return;
+    const el = document.getElementById(s.id);
+    if (!el) return;
+    if ('value' in el) el.value = s.value;
+    el.focus({ preventScroll: true });
+    if (typeof s.start === 'number' && el.setSelectionRange) {
+      try { el.setSelectionRange(s.start, s.end); } catch (e) {}
+    }
+  }
+  function modDetailSig(m) {
+    if (!m) return '';
+    return [m.id, m.title, m.desc, m.cover, m.category, m.version, m.status, m.rejectReason || '',
+      m.isRepost ? 1 : 0, m.repostSource || '', (m.tags || []).join(','),
+      JSON.stringify(m.files || []), (m.images || []).join(','), JSON.stringify(m.videos || []),
+      m.authorId, m.authorName, m.authorAvatar || '', m.createdAt].join('|');
+  }
   function renderModPage(id, keepScroll = true) {
     const box = $('#detailContent');
     if (!box) return;
     const m0 = mods.find(x => x.id === id);
-    const m = m0 && ((!m0.status || m0.status === 'approved') || (currentUser && (m0.authorId === currentUser.id || isAdmin()))) ? m0 : null;
+    const m = canSeeMod(m0) ? m0 : null;
     if (!m) {
       currentDetailId = null;
+      detailSig = '';
       box.innerHTML = `<div class="page-missing"><h2>${escapeHtml(t('detail_not_found'))}</h2><p>${escapeHtml(t('detail_not_found_sub'))}</p><button type="button" class="btn btn-primary" data-back-home>${escapeHtml(t('page_back'))}</button></div>`;
       return;
     }
     if (currentDetailId !== id) { commentDraft = ''; commentModId = id; }
     currentDetailId = id;
+    detailSig = modDetailSig(m);
     const cat = getCat(m.category);
+    const mid = escapeHtml(m.id);
     const tags = (m.tags || []).map(t2 => `<span class="mod-tag">#${escapeHtml(t2)}</span>`).join('');
     const liked = isLiked(m);
     const images = (m.images || []).filter(Boolean);
     const videos = (m.videos || []).filter(Boolean).map(videoHTML).filter(Boolean);
     const canEdit = currentUser && (m.authorId === currentUser.id || isAdmin());
     const y = window.scrollY;
+    const focusSnap = keepScroll ? captureEditableFocus(box) : null;
     box.innerHTML = `
       <div class="detail-cover" style="--cover-bg:${cat.bg}">${coverHTML(m)}</div>
       <div class="detail-header">
@@ -1363,28 +1543,31 @@
             ${m.status === 'rejected' ? `<span class="detail-status rejected">${escapeHtml(t('status_rejected'))}</span>` : ''}
             ${m.version ? `<span>${escapeHtml(t('detail_version'))} ${escapeHtml(m.version)}</span>` : ''}
             <span>${escapeHtml(t('detail_published'))} ${escapeHtml(formatDate(m.createdAt))}</span>
-            <span>${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span>
-            <span>${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span>
+            <span data-stat-dl="${mid}">${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span>
+            <span data-stat-lk="${mid}">${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span>
           </div>
         </div>
       </div>
       ${m.isRepost ? `<div class="repost-note"><strong>${escapeHtml(t('repost_badge'))}</strong><span>${escapeHtml(t('repost_note'))}${m.repostSource ? ' · ' + escapeHtml(t('repost_source_label')) + escapeHtml(m.repostSource) : ''}</span></div>` : ''}
       ${m.status === 'rejected' && m.rejectReason ? `<div class="reject-note"><strong>${escapeHtml(t('mod_rejected_msg'))}</strong><span>${escapeHtml(m.rejectReason)}</span></div>` : ''}
-      <div class="detail-author-box" data-user="${m.authorId}" style="cursor:pointer" title="${escapeHtml(t('detail_author_tip'))}">
-        <img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt="">
+      <div class="detail-author-box" data-user="${escapeHtml(m.authorId)}" role="button" tabindex="0" style="cursor:pointer" title="${escapeHtml(t('detail_author_tip'))}">
+        <img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt="" loading="lazy" decoding="async">
         <div><strong>${escapeHtml(m.authorName)}</strong><span>${escapeHtml(t('detail_author_tip'))}</span></div>
       </div>
       <div class="detail-section"><h3>${escapeHtml(t('detail_desc'))}</h3><div class="detail-desc-text md-body">${renderMarkdown(m.desc)}</div></div>
       ${tags ? `<div class="detail-section"><h3>${escapeHtml(t('detail_tags'))}</h3><div class="mod-tags">${tags}</div></div>` : ''}
-      ${images.length ? `<div class="detail-section"><h3>${escapeHtml(t('detail_images'))}</h3><div class="detail-gallery">${images.map((src, i) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(t('detail_images'))} ${i + 1}" loading="lazy" data-gallery="${i}" tabindex="0" role="button">`).join('')}</div></div>` : ''}
+      ${images.length ? `<div class="detail-section"><h3>${escapeHtml(t('detail_images'))}</h3><div class="detail-gallery">${images.map((src, i) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(t('detail_images'))} ${i + 1}" loading="lazy" decoding="async" data-gallery="${i}" tabindex="0" role="button">`).join('')}</div></div>` : ''}
       ${videos.length ? `<div class="detail-section"><h3>${escapeHtml(t('detail_videos'))}（${videos.length}）</h3><div class="detail-video-grid">${videos.join('')}</div></div>` : ''}
       <div class="detail-section"><h3>${escapeHtml(t('detail_files'))}</h3><div class="detail-downloads">${downloadButtonsHTML(m)}</div></div>
       <div class="detail-actions">
-        <button type="button" class="btn btn-outline ${liked ? 'liked' : ''}" data-like="${m.id}">${liked ? escapeHtml(t('detail_liked')) : escapeHtml(t('detail_like'))}</button>
-        ${canEdit ? `<button type="button" class="btn btn-ghost" data-edit="${m.id}">${escapeHtml(t('detail_edit'))}</button><button type="button" class="btn btn-ghost" data-delete="${m.id}" style="color:var(--red)">${escapeHtml(t('detail_delete'))}</button>` : ''}
+        <button type="button" class="btn btn-outline ${liked ? 'liked' : ''}" data-like="${mid}">${liked ? escapeHtml(t('detail_liked')) : escapeHtml(t('detail_like'))}</button>
+        ${canEdit ? `<button type="button" class="btn btn-ghost" data-edit="${mid}">${escapeHtml(t('detail_edit'))}</button><button type="button" class="btn btn-ghost" data-delete="${mid}" style="color:var(--red)">${escapeHtml(t('detail_delete'))}</button>` : ''}
       </div>
       ${commentsSectionHTML(m)}`;
-    if (keepScroll) window.scrollTo(0, y);
+    if (keepScroll) {
+      window.scrollTo(0, y);
+      restoreEditableFocus(focusSnap);
+    }
   }
   function refreshCommentsSection() {
     const m = mods.find(x => x.id === currentDetailId);
@@ -1443,7 +1626,7 @@
     lightboxIndex = Math.max(0, Math.min(index || 0, lightboxImages.length - 1));
     renderLightbox();
     $('#lightbox').hidden = false;
-    document.body.style.overflow = 'hidden';
+    syncBodyOverflow();
   }
   function renderLightbox() {
     const src = lightboxImages[lightboxIndex];
@@ -1465,7 +1648,7 @@
     lb.hidden = true;
     $('#lightboxImg').src = '';
     lightboxImages = [];
-    if ($$('.modal').every(m => m.hidden)) document.body.style.overflow = '';
+    syncBodyOverflow();
   }
 
   function openCrop(file) {
@@ -1558,15 +1741,15 @@
     if (i > -1) { likedBy = m.likedBy.filter(x => x !== currentUser.id); likes = Math.max(0, (m.likes||1) - 1); }
     else { likedBy = [...m.likedBy, currentUser.id]; likes = (m.likes||0) + 1; }
     try { await dbUpdate('mods', id, { liked_by: likedBy, likes }); }
-    catch (e) { toast('操作失败，请重试', true); return; }
+    catch (e) { toast(t('action_fail'), true); return; }
     m.likedBy = likedBy; m.likes = likes;
-    renderAll();
+    syncModStatsDOM();
   }
   async function countDownload(id) {
     const m = mods.find(x => x.id === id);
     if (!m) return;
     const d = (m.downloads||0) + 1;
-    try { await dbUpdate('mods', id, { downloads: d }); m.downloads = d; renderAll(); } catch (e) {}
+    try { await dbUpdate('mods', id, { downloads: d }); m.downloads = d; syncModStatsDOM(); } catch (e) {}
   }
 
   function openUserProfile(userId) {
@@ -1588,13 +1771,17 @@
   function renderFindPlayer(query) {
     const box = $('#findPlayerResults');
     const q = (query || '').trim().toLowerCase();
-    
-    let list = users.filter(u => !u.isOfficial);
+    let list = users.filter(u => !u.isOfficial && canSeeUser(u));
     if (q) list = list.filter(u => `${u.name} ${u.region || ''} ${u.status || ''}`.toLowerCase().includes(q));
-    
+    const modCount = new Map();
+    visibleMods().forEach(m => modCount.set(m.authorId, (modCount.get(m.authorId) || 0) + 1));
+    const followerCount = new Map();
+    users.forEach(x => {
+      if (x.approved === false) return;
+      (x.following || []).forEach(id => followerCount.set(id, (followerCount.get(id) || 0) + 1));
+    });
     list.sort((a, b) => {
-      const ma = mods.filter(m => m.authorId === a.id).length;
-      const mb = mods.filter(m => m.authorId === b.id).length;
+      const ma = modCount.get(a.id) || 0, mb = modCount.get(b.id) || 0;
       if (ma !== mb) return mb - ma;
       return a.name.localeCompare(b.name, uiLang);
     });
@@ -1603,10 +1790,10 @@
       return;
     }
     box.innerHTML = list.map(u => {
-      const cnt = mods.filter(m => m.authorId === u.id).length;
-      const followers = users.filter(x => (x.following || []).includes(u.id)).length;
-      return `<div class="find-player-item" data-find-user="${u.id}" tabindex="0">
-        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+      const cnt = modCount.get(u.id) || 0;
+      const followers = followerCount.get(u.id) || 0;
+      return `<div class="find-player-item" data-find-user="${escapeHtml(u.id)}" tabindex="0" role="button">
+        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="" loading="lazy" decoding="async">
         <div class="fp-main"><strong>${escapeHtml(u.name)}</strong><span>${cnt} ${escapeHtml(t('find_player_count'))} · ${followers} ${escapeHtml(t('find_player_followers'))}</span></div>
         <span class="fp-arrow">›</span>
       </div>`;
@@ -1615,17 +1802,18 @@
   function renderUserProfile() {
     const box = $('#userContent');
     if (!box) return;
+    const adminView = isAdmin();
     const u = getUser(viewingUserId);
-    if (!u) {
+    if (!u || !canSeeUser(u)) {
       box.innerHTML = `<div class="page-missing"><h2>${escapeHtml(t('user_not_found'))}</h2><p>${escapeHtml(t('detail_not_found_sub'))}</p></div>`;
       return;
     }
-    const adminView = isAdmin();
     const selfView = !!(currentUser && currentUser.id === u.id);
-    const theirMods = mods.filter(m => m.authorId === u.id && ((!m.status || m.status === 'approved') || selfView || adminView)).sort((a,b) => b.createdAt - a.createdAt);
-    const followers = users.filter(x => (x.following || []).includes(u.id)).length;
+    const theirMods = mods.filter(m => m.authorId === u.id && canSeeMod(m)).sort((a,b) => b.createdAt - a.createdAt);
+    const followers = users.filter(x => x.approved !== false && (x.following || []).includes(u.id)).length;
     const followingCount = (u.following || []).length;
     const self = currentUser && u.id === currentUser.id;
+    const statusTag = m => m.status === 'pending' ? ` · ${t('status_pending')}` : (m.status === 'rejected' ? ` · ${t('status_rejected')}` : '');
     const btn = self
       ? `<button class="btn btn-ghost" disabled>${escapeHtml(t('user_self'))}</button>`
       : `<div class="user-actions"><button class="btn ${isFollowing(u.id) ? 'btn-outline' : 'btn-primary'}" data-follow="${u.id}">${isFollowing(u.id) ? escapeHtml(t('user_following')) : escapeHtml(t('user_follow'))}</button><button class="btn btn-outline" data-dm="${u.id}">${escapeHtml(t('dm_start'))}</button></div>`;
@@ -1649,9 +1837,9 @@
       <div class="profile-mod-list">
         ${theirMods.length ? theirMods.map(m => {
           const cat = getCat(m.category);
-          return `<div class="profile-mod-item" data-user-mod="${m.id}" style="cursor:pointer">
-            ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-cover" style="background:${cat.bg}"><span>${escapeHtml(catName(cat))}</span></div>`}
-            <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))} · ${escapeHtml(formatDate(m.createdAt))}</span></div>
+          return `<div class="profile-mod-item" data-user-mod="${escapeHtml(m.id)}" role="button" tabindex="0" style="cursor:pointer">
+            ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="" loading="lazy" decoding="async">` : `<div class="pi-cover" style="background:${cat.bg}"><span>${escapeHtml(catName(cat))}</span></div>`}
+            <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))}${statusTag(m)} · ${escapeHtml(formatDate(m.createdAt))}</span></div>
           </div>`;
         }).join('') : `<p class="user-empty-mods">${escapeHtml(t('user_no_mods'))}</p>`}
       </div>`;
@@ -1798,7 +1986,6 @@
     } catch (e) { return showError('#settingsError', '保存失败：' + e.message); }
     currentUser.language = language; currentUser.country = country; currentUser.timezone = timezone;
     uiLang = language; applyI18n(); renderAll();
-    if (currentDetailId) openDetail(currentDetailId);
     closeModal('settingsModal');
     toast(t('settings_save'));
   }
@@ -1968,6 +2155,7 @@
         </button>`).join('') + `</div>`;
   }
   async function approveUser(userId) {
+    if (!isAdmin()) return;
     const u = getUser(userId);
     if (!u) return;
     try { await dbUpdate('users', userId, { approved: true }); }
@@ -1977,6 +2165,7 @@
     renderAdmin(); toast('已通过 ' + u.name + ' 的注册申请');
   }
   async function rejectUser(userId) {
+    if (!isAdmin()) return;
     const u = getUser(userId);
     if (!u) return;
     const reason = prompt('请输入拒绝理由（可留空）：', '') || '';
@@ -1993,6 +2182,7 @@
     renderAdmin(); renderAll(); toast('已拒绝并删除 ' + u.name + ' 的账号');
   }
   async function approveMod(modId) {
+    if (!isAdmin()) return;
     const m = mods.find(x => x.id === modId);
     if (!m) return;
     const reviewedAt = Date.now();
@@ -2004,6 +2194,7 @@
     renderAdmin(); renderAll(); toast('模组已通过审核：' + m.title);
   }
   async function rejectMod(modId) {
+    if (!isAdmin()) return;
     const m = mods.find(x => x.id === modId);
     if (!m) return;
     const reason = prompt('请输入审核失败理由（会通知作者）：', '');
@@ -2022,6 +2213,7 @@
     setTimeout(() => openPublish(m), 60);
   }
   function adminSwitchTo(userId) {
+    if (!isAdmin()) return;
     const u = getUser(userId);
     if (!u) return;
     currentUser = u; dmPeerId = null; saveSession(); rememberAccount(u);
@@ -2094,7 +2286,7 @@
     if (!box || !currentUser) return;
     const q = dmSearchQuery.trim().toLowerCase();
     if (q) {
-      const list = users.filter(u => !u.isOfficial && u.id !== currentUser.id && `${u.name} ${u.region || ''}`.toLowerCase().includes(q)).slice(0, 30);
+      const list = users.filter(u => !u.isOfficial && u.id !== currentUser.id && canSeeUser(u) && `${u.name} ${u.region || ''}`.toLowerCase().includes(q)).slice(0, 30);
       if (!list.length) { box.innerHTML = `<div class="dm-empty" style="min-height:120px"><p>${escapeHtml(t('dm_no_results'))}</p></div>`; return; }
       box.innerHTML = list.map(u => `<button class="dm-conv ${u.id === dmPeerId ? 'active' : ''}" data-dm-peer="${escapeHtml(u.id)}" type="button">
         <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
@@ -2174,7 +2366,7 @@
     };
     input.disabled = true;
     try { await dbInsert('direct_messages', messageToRow(msg)); }
-    catch (err) { input.disabled = false; return toast('发送失败：请先在 Supabase 执行 supabase-upgrade-v6.sql（' + err.message + '）', true, 4600); }
+    catch (err) { input.disabled = false; return toast(t('action_fail') + '：' + (err.message || ''), true, 4600); }
     messages.push(msg);
     input.value = '';
     input.disabled = false;
@@ -2212,6 +2404,8 @@
       const sigComments = () => comments.map(c => [c.id, c.modId, c.body, c.userId].join(':')).join('|');
       const prevMods = sigMods(), prevUsers = sigUsers(), prevNotifs = sigNotifs(), prevForum = sigForum(), prevMsgSig = sigMsgs(), prevCommentSig = sigComments();
       const needSocial = !!currentUser;
+      const routeNow = parseRoute();
+      const onDetail = routeNow.view === 'mod';
       const [uRows, mRows, nRows, tRows, pRows, msgRows, cRows] = await Promise.all([
         dbFetchAll('users').catch(() => null),
         dbFetchAll('mods').catch(() => null),
@@ -2219,7 +2413,7 @@
         fetchOptional('forum_topics'),
         fetchOptional('forum_posts'),
         needSocial ? fetchOptional('direct_messages') : Promise.resolve(messages),
-        fetchOptional('mod_comments'),
+        onDetail ? fetchOptional('mod_comments') : Promise.resolve(null),
       ]);
       if (!uRows || !mRows || !nRows) return;
       users = uRows.map(rowToUser);
@@ -2233,14 +2427,21 @@
       const freshNotifs = notifications.filter(n => !knownNotifIds.has(n.id) && currentUser && n.toUserId === currentUser.id);
       const freshMsgs = messages.filter(m => !knownMsgIds.has(m.id) && currentUser && m.receiverId === currentUser.id);
       markLiveSnapshot();
+      let userUiDirty = false;
       if (currentUser) {
         const fresh = users.find(u => u.id === currentUser.id);
-        if (!fresh || fresh.approved === false) { currentUser = null; saveSession(); closeAllModals(); if (currentView !== 'home') goHome(); }
+        if (!fresh || fresh.approved === false) { currentUser = null; saveSession(); closeAllModals(); userUiDirty = true; if (currentView !== 'home') goHome(); }
         else currentUser = fresh;
       }
       const nextMods = sigMods(), nextUsers = sigUsers(), nextNotifs = sigNotifs(), nextForum = sigForum(), nextMsgSig = sigMsgs(), nextCommentSig = sigComments();
-      if (prevMods !== nextMods || prevUsers !== nextUsers) { renderCategories(); renderMods(); }
-      renderUserArea(); renderBell(); renderDmBadge();
+      const modsChanged = prevMods !== nextMods, usersChanged = prevUsers !== nextUsers;
+      if (modsChanged || usersChanged) {
+        if (currentView === 'home') { if (!loading) { renderCategories(); renderMods(); } }
+        else homeDirty = true;
+      }
+      if (usersChanged || userUiDirty) renderUserArea();
+      if (prevNotifs !== nextNotifs || usersChanged || userUiDirty) renderBell();
+      if (prevMsgSig !== nextMsgSig || usersChanged) renderDmBadge();
       if (prevNotifs !== nextNotifs) { if (!$('#notifPanel').hidden) renderNotifPanel(); }
       if (prevForum !== nextForum) {
         renderForum();
@@ -2254,31 +2455,42 @@
           if (focusId && $('#' + focusId)) $('#' + focusId).focus();
         }
       }
-      const r = parseRoute();
+      const r = routeNow;
       if (r.view === 'mod' && currentView === 'mod') {
         const exists = mods.find(m => m.id === r.id);
         if (!exists && currentDetailId === r.id) {
           currentDetailId = null;
+          detailSig = '';
           goHome();
-        } else if (exists && (prevMods !== nextMods || prevUsers !== nextUsers)) {
-          renderModPage(r.id, true);
-        } else if (exists && prevCommentSig !== nextCommentSig) {
-          refreshCommentsSection();
+        } else if (exists && currentDetailId === r.id) {
+          if (modDetailSig(exists) !== detailSig) renderModPage(r.id, true);
+          else {
+            if (modsChanged) syncModStatsDOM();
+            if (prevCommentSig !== nextCommentSig) refreshCommentsSection();
+          }
         }
       }
-      if (r.view === 'user' && currentView === 'user' && (prevUsers !== nextUsers || prevMods !== nextMods)) {
+      if (r.view === 'user' && currentView === 'user' && (usersChanged || modsChanged)) {
         viewingUserId = r.id;
         renderUserProfile();
       }
       if (!$('#adminModal').hidden && !$('#adminPanel').contains(document.activeElement)) renderAdmin();
-      if ((prevMsgSig !== nextMsgSig || prevUsers !== nextUsers) && !$('#dmModal').hidden) {
+      if ((prevMsgSig !== nextMsgSig || usersChanged) && !$('#dmModal').hidden) {
         const inp = $('#dmInput');
         const draft = inp && !inp.disabled ? inp.value : '';
+        const selS = inp ? inp.selectionStart : 0, selE = inp ? inp.selectionEnd : 0;
+        const focused = inp && document.activeElement === inp;
         if (dmPeerId) markDmRead(dmPeerId);
         renderDmSide();
         renderDmChat();
         const inp2 = $('#dmInput');
-        if (inp2 && draft && !inp2.disabled) inp2.value = draft;
+        if (inp2) {
+          if (draft && !inp2.disabled) inp2.value = draft;
+          if (focused && !inp2.disabled) {
+            inp2.focus({ preventScroll: true });
+            try { inp2.setSelectionRange(selS, selE); } catch (e) {}
+          }
+        }
       }
       if (freshMods.length) toast(t('live_new_mod') + freshMods[0].title, false, 3400);
       if (freshMsgs.length) toast(t('live_new_msg') + freshMsgs[0].senderName, false, 3400);
@@ -2586,14 +2798,15 @@
       const changed = val !== searchQuery;
       const needHome = currentView !== 'home';
       searchQuery = val;
-      if (changed) currentPage = 1;
-      if (needHome) goHome();
+      if (changed) {
+        currentPage = 1;
+        if (val.trim() && activeCategory !== 'all') { activeCategory = 'all'; renderCategories(); }
+      }
+      if (needHome) { searchJump = true; goHome(); }
       if (changed || needHome) renderMods();
-      if (needHome) setTimeout(() => {
-        if (currentView !== 'home' || !searchQuery.trim()) return;
-        const exp = $('#explore');
-        if (exp) exp.scrollIntoView({ block: 'start' });
-      }, 60);
+      if (!searchQuery.trim()) { searchJump = false; return; }
+      if (!needHome) { revealExplore(); return; }
+      if (currentView === 'home') { searchJump = false; revealExplore(); }
     };
     const queueSearch = () => {
       clearTimeout(searchTimer);
@@ -2611,10 +2824,6 @@
       e.preventDefault();
       searchComposing = false;
       flushSearch();
-      if (currentView === 'home' && searchQuery.trim()) {
-        const exp = $('#explore');
-        if (exp) exp.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
     };
     $('#sortSelect').onchange = e => { sortBy = e.target.value; currentPage = 1; renderMods(); };
     if ($('#pagination')) $('#pagination').onclick = e => {
@@ -2887,7 +3096,24 @@
       }
     });
     window.addEventListener('hashchange', applyRoute);
-    window.addEventListener('resize', () => { if (!$('#cropModal').hidden) layoutCrop(); });
+    let vpRaf = 0;
+    const syncVisualViewport = () => {
+      cancelAnimationFrame(vpRaf);
+      vpRaf = requestAnimationFrame(() => {
+        const vv = window.visualViewport;
+        const h = Math.round((vv && vv.height) || window.innerHeight || 0);
+        if (h <= 0) return;
+        const root = document.documentElement;
+        const val = h + 'px';
+        if (root.style.getPropertyValue('--visual-h') !== val) root.style.setProperty('--visual-h', val);
+      });
+    };
+    window.addEventListener('resize', () => {
+      if (!$('#cropModal').hidden) layoutCrop();
+      syncVisualViewport();
+    });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', syncVisualViewport);
+    syncVisualViewport();
   }
 
   
