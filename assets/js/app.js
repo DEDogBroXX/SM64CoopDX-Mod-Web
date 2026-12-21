@@ -16,11 +16,32 @@
     };
   }
   async function sbRequest(path, opts = {}) {
-    const res = await fetch(SB.url + '/rest/v1/' + path, {
-      method: opts.method || 'GET',
-      headers: sbHeaders(opts.headers || {}),
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    });
+    const method = opts.method || 'GET';
+    const once = async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+      try {
+        return await fetch(SB.url + '/rest/v1/' + path, {
+          method,
+          headers: sbHeaders(opts.headers || {}),
+          body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+      } finally { if (timer) clearTimeout(timer); }
+    };
+    // 仅 GET 做一次失败重试，避免冷启动/网络抖动/5xx 直接判离线；写操作不重试防止重复提交
+    const tries = method === 'GET' ? 2 : 1;
+    let res;
+    for (let i = 0; i < tries; i++) {
+      try {
+        res = await once();
+        if (!res.ok && res.status >= 500 && i < tries - 1) { await new Promise(r => setTimeout(r, 300)); continue; }
+        break;
+      } catch (e) {
+        if (i === tries - 1) throw e;
+        await new Promise(r => setTimeout(r, 300));
+      }
+    }
     if (!res.ok) {
       let msg = res.statusText;
       try { const j = await res.json(); msg = j.message || j.hint || j.details || msg; } catch (e) {}
@@ -278,7 +299,7 @@
     playermodifier:'Player Modifiers', movesets:'Movesets', animations:'Animations', graphicsui:'Graphics / UI',
     joke:'Joke', resources:'Resources', hanhua:'Chinese Localization', utility:'Tools & Utility',
   };
-  const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang', known: 'sm64mods_known_accounts' };
+  const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang', known: 'sm64mods_known_accounts', cache: 'sm64mods_cache_v1' };
   const COUNTRIES = ['CN','US','JP','KR','GB','DE','FR','ES','IT','BR','RU','NL','CZ','PL','OTHER'];
   const TIMEZONES = [
     ['Asia/Shanghai','tz_Beijing'], ['Asia/Tokyo','tz_Tokyo'], ['Asia/Seoul','tz_Seoul'],
@@ -526,32 +547,73 @@
   }
 
   
+  // 本地快照缓存：秒开 + 断网兜底，后台再静默同步最新数据
+  function readCache() {
+    try { const c = JSON.parse(localStorage.getItem(KEYS.cache) || 'null'); return c && typeof c === 'object' ? c : null; }
+    catch (e) { return null; }
+  }
+  function writeCache(core) {
+    try { localStorage.setItem(KEYS.cache, JSON.stringify({ ts: Date.now(), ...core })); } catch (e) {}
+  }
+  function applyCache(c) {
+    if (!c) return;
+    if (Array.isArray(c.users)) users = c.users.map(rowToUser);
+    if (Array.isArray(c.mods)) mods = c.mods.map(rowToMod);
+    if (Array.isArray(c.notifications)) notifications = c.notifications.map(rowToNotif);
+    if (Array.isArray(c.forum_topics)) forumTopics = c.forum_topics.map(rowToTopic);
+    if (Array.isArray(c.forum_posts)) forumPosts = c.forum_posts.map(rowToPost);
+    if (Array.isArray(c.direct_messages)) messages = c.direct_messages.map(rowToMessage);
+    if (Array.isArray(c.mod_comments)) comments = c.mod_comments.map(rowToComment);
+    offline = false;
+  }
+  function restoreSession() {
+    const sid = localStorage.getItem(KEYS.session);
+    currentUser = sid ? users.find(u => u.id === sid && u.approved !== false) || null : null;
+    if (!currentUser && sid) localStorage.removeItem(KEYS.session);
+  }
   async function loadData() {
     const savedLang = localStorage.getItem(KEYS.lang);
     if (savedLang) uiLang = savedLang;
     const core = p => p.then(v => ({ ok: true, v }), () => ({ ok: false }));
-    const [uRes, mRes, nRes, tRes, pRes, msgRes, cRes] = await Promise.all([
+    // 1) 有缓存先秒开渲染，用户不用等数据库冷启动
+    const cache = readCache();
+    if (cache) { applyCache(cache); restoreSession(); loading = false; renderAll(); }
+    // 2) 核心 3 表优先拉，先到先渲染
+    const [uRes, mRes, nRes] = await Promise.all([
       core(dbFetchAll('users')), core(dbFetchAll('mods')), core(dbFetchAll('notifications')),
-      core(fetchOptional('forum_topics')), core(fetchOptional('forum_posts')),
-      core(fetchOptional('direct_messages')), core(fetchOptional('mod_comments')),
     ]);
     if (uRes.ok && mRes.ok && nRes.ok) {
       users = (uRes.v || []).map(rowToUser);
       mods = (mRes.v || []).map(rowToMod);
       notifications = (nRes.v || []).map(rowToNotif);
       offline = false;
-    } else {
+      restoreSession();
+      writeCache({ users: uRes.v || [], mods: mRes.v || [], notifications: nRes.v || [] });
+      await ensureOfficial();
+      loading = false;
+      renderAll();
+    } else if (!cache) {
       console.error('加载数据失败');
       users = []; mods = []; notifications = []; offline = true;
     }
-    forumTopics = (tRes.ok && tRes.v ? tRes.v : []).map(rowToTopic);
-    forumPosts = (pRes.ok && pRes.v ? pRes.v : []).map(rowToPost);
-    messages = (msgRes.ok && msgRes.v ? msgRes.v : []).map(rowToMessage);
-    comments = (cRes.ok && cRes.v ? cRes.v : []).map(rowToComment);
-    const sid = localStorage.getItem(KEYS.session);
-    currentUser = sid ? users.find(u => u.id === sid && u.approved !== false) || null : null;
-    if (!currentUser && sid) localStorage.removeItem(KEYS.session);
-    await ensureOfficial();
+    // 3) 次要 4 表后台加载，不阻塞首屏；加载完更新缓存并刷新对应区域
+    Promise.all([
+      core(fetchOptional('forum_topics')), core(fetchOptional('forum_posts')),
+      core(fetchOptional('direct_messages')), core(fetchOptional('mod_comments')),
+    ]).then(([tRes, pRes, msgRes, cRes]) => {
+      if (tRes.ok && tRes.v) forumTopics = tRes.v.map(rowToTopic);
+      if (pRes.ok && pRes.v) forumPosts = pRes.v.map(rowToPost);
+      if (msgRes.ok && msgRes.v) messages = msgRes.v.map(rowToMessage);
+      if (cRes.ok && cRes.v) comments = cRes.v.map(rowToComment);
+      if (uRes.ok && mRes.ok && nRes.ok) {
+        writeCache({
+          users: uRes.v || [], mods: mRes.v || [], notifications: nRes.v || [],
+          forum_topics: (tRes.ok && tRes.v) || [], forum_posts: (pRes.ok && pRes.v) || [],
+          direct_messages: (msgRes.ok && msgRes.v) || [], mod_comments: (cRes.ok && cRes.v) || [],
+        });
+      }
+      renderAll();
+    });
   }
   async function ensureOfficial() {
     if (offline) return;
@@ -2466,7 +2528,7 @@
     markLiveSnapshot();
     syncTimer = setInterval(() => {
       if (document.visibilityState === 'visible' && !offline) liveSync();
-    }, 8000);
+    }, 20000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && !offline) liveSync();
     });
@@ -2498,6 +2560,11 @@
       users = uRows.map(rowToUser);
       mods = mRows.map(rowToMod);
       notifications = nRows.map(rowToNotif);
+      writeCache({
+        users: uRows, mods: mRows, notifications: nRows,
+        forum_topics: tRows || [], forum_posts: pRows || [],
+        direct_messages: msgRows || [], mod_comments: cRows || [],
+      });
       if (tRows) forumTopics = tRows.map(rowToTopic);
       if (pRows) forumPosts = pRows.map(rowToPost);
       if (msgRows) messages = msgRows.map(rowToMessage);
