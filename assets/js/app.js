@@ -33,9 +33,41 @@
   const UPSERT = { 'Prefer': 'resolution=merge-duplicates,return=representation' };
   const dbFetchAll = table => sbRequest(table + '?select=*');
   const dbFetch = (table, query) => sbRequest(table + '?' + query);
-  const dbInsert = (table, row) => sbRequest(table, { method: 'POST', body: row, headers: REP });
+  const NEW_COLS_BY_TABLE = {
+    users: ['approved'],
+    mods: ['status', 'reject_reason', 'reviewed_at', 'is_repost', 'repost_source'],
+    notifications: ['type', 'reason'],
+  };
+  function isSchemaErr(err) {
+    const m = String(err && err.message || '').toLowerCase();
+    return /column|schema cache|42703|pgrst204|could not find/.test(m);
+  }
+  function nextStripped(table, obj) {
+    const cols = NEW_COLS_BY_TABLE[table] || [];
+    for (let i = cols.length - 1; i >= 0; i--) {
+      if (Object.prototype.hasOwnProperty.call(obj, cols[i])) {
+        const out = { ...obj };
+        delete out[cols[i]];
+        return out;
+      }
+    }
+    return null;
+  }
+  async function dbInsert(table, row) {
+    let cur = row;
+    for (;;) {
+      try { return await sbRequest(table, { method: 'POST', body: cur, headers: REP }); }
+      catch (e) { if (!isSchemaErr(e)) throw e; const n = nextStripped(table, cur); if (!n) throw e; cur = n; }
+    }
+  }
   const dbUpsert = (table, row) => sbRequest(table, { method: 'POST', body: row, headers: UPSERT });
-  const dbUpdate = (table, id, patch) => sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: patch, headers: REP });
+  async function dbUpdate(table, id, patch) {
+    let cur = patch;
+    for (;;) {
+      try { return await sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: cur, headers: REP }); }
+      catch (e) { if (!isSchemaErr(e)) throw e; const n = nextStripped(table, cur); if (!n) throw e; cur = n; }
+    }
+  }
   const dbDelete = (table, id) => sbRequest(table + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: REP });
   const dbDeleteWhere = (table, col, val) => sbRequest(table + '?' + col + '=eq.' + encodeURIComponent(val), { method: 'DELETE', headers: REP });
 
@@ -82,6 +114,7 @@
       country: r.country || '', language: r.language || 'zh-CN', timezone: r.timezone || 'Asia/Shanghai',
       links: r.links || [],
       emailVerified: r.email_verified !== false,
+      approved: r.approved !== false,
       following: r.following || [], isOfficial: !!r.is_official, createdAt: r.created_at || Date.now(),
     };
   }
@@ -92,6 +125,7 @@
       country: u.country || '', language: u.language || 'zh-CN', timezone: u.timezone || 'Asia/Shanghai',
       links: u.links || [],
       email_verified: !!u.emailVerified,
+      approved: !!u.approved,
       following: u.following || [], is_official: !!u.isOfficial, created_at: u.createdAt || Date.now(),
     };
   }
@@ -103,6 +137,8 @@
       authorId: r.author_id, authorName: r.author_name, authorAvatar: r.author_avatar || '',
       downloads: r.downloads || 0, likes: r.likes || 0, likedBy: r.liked_by || [],
       createdAt: r.created_at || Date.now(), updatedAt: r.updated_at || 0,
+      status: r.status || 'approved', rejectReason: r.reject_reason || '', reviewedAt: r.reviewed_at || 0,
+      isRepost: !!r.is_repost, repostSource: r.repost_source || '',
     };
   }
   function modToRow(m) {
@@ -113,6 +149,8 @@
       author_id: m.authorId, author_name: m.authorName, author_avatar: m.authorAvatar || '',
       downloads: m.downloads || 0, likes: m.likes || 0, liked_by: m.likedBy || [],
       created_at: m.createdAt || Date.now(), updated_at: m.updatedAt || 0,
+      status: m.status || 'approved', reject_reason: m.rejectReason || '', reviewed_at: m.reviewedAt || 0,
+      is_repost: !!m.isRepost, repost_source: m.repostSource || '',
     };
   }
   function rowToNotif(n) {
@@ -120,6 +158,7 @@
       id: n.id, toUserId: n.to_user_id, fromUserId: n.from_user_id,
       fromName: n.from_name, fromAvatar: n.from_avatar || '', modId: n.mod_id, modTitle: n.mod_title,
       read: !!n.is_read, createdAt: n.created_at || Date.now(),
+      type: n.type || 'publish', reason: n.reason || '',
     };
   }
   function notifToRow(n) {
@@ -127,41 +166,92 @@
       id: n.id, to_user_id: n.toUserId, from_user_id: n.fromUserId,
       from_name: n.fromName, from_avatar: n.fromAvatar || '', mod_id: n.modId, mod_title: n.modTitle,
       is_read: !!n.read, created_at: n.created_at || Date.now(),
+      type: n.type || 'publish', reason: n.reason || '',
+    };
+  }
+  function rowToTopic(r) {
+    return {
+      id: r.id, category: r.category || 'general', flair: r.flair || '', title: r.title || '',
+      authorId: r.author_id, authorName: r.author_name || '', authorAvatar: r.author_avatar || '',
+      pinned: !!r.pinned, locked: !!r.locked, views: r.views || 0, replyCount: r.reply_count || 0,
+      lastReplyAt: r.last_reply_at || 0, createdAt: r.created_at || Date.now(),
+    };
+  }
+  function topicToRow(x) {
+    return {
+      id: x.id, category: x.category || 'general', flair: x.flair || '', title: x.title || '',
+      author_id: x.authorId, author_name: x.authorName || '', author_avatar: x.authorAvatar || '',
+      pinned: !!x.pinned, locked: !!x.locked, views: x.views || 0, reply_count: x.replyCount || 0,
+      last_reply_at: x.lastReplyAt || 0, created_at: x.createdAt || Date.now(),
+    };
+  }
+  function rowToPost(r) {
+    return {
+      id: r.id, topicId: r.topic_id, authorId: r.author_id, authorName: r.author_name || '',
+      authorAvatar: r.author_avatar || '', body: r.body || '', images: r.images || [],
+      createdAt: r.created_at || Date.now(),
+    };
+  }
+  function postToRow(x) {
+    return {
+      id: x.id, topic_id: x.topicId, author_id: x.authorId, author_name: x.authorName || '',
+      author_avatar: x.authorAvatar || '', body: x.body || '', images: x.images || [],
+      created_at: x.createdAt || Date.now(),
+    };
+  }
+  function rowToMessage(r) {
+    return {
+      id: r.id, senderId: r.sender_id, senderName: r.sender_name || '', senderAvatar: r.sender_avatar || '',
+      receiverId: r.receiver_id, receiverName: r.receiver_name || '', receiverAvatar: r.receiver_avatar || '',
+      body: r.body || '', read: !!r.is_read, createdAt: r.created_at || Date.now(),
+    };
+  }
+  function messageToRow(m) {
+    return {
+      id: m.id, sender_id: m.senderId, sender_name: m.senderName || '', sender_avatar: m.senderAvatar || '',
+      receiver_id: m.receiverId, receiver_name: m.receiverName || '', receiver_avatar: m.receiverAvatar || '',
+      body: m.body || '', is_read: !!m.read, created_at: m.createdAt || Date.now(),
     };
   }
 
   
+  function rowToComment(r) {
+    return {
+      id: r.id, modId: r.mod_id, userId: r.user_id, userName: r.user_name || '',
+      userAvatar: r.user_avatar || '', body: r.body || '', createdAt: r.created_at || 0,
+    };
+  }
+  function commentToRow(c) {
+    return {
+      id: c.id, mod_id: c.modId, user_id: c.userId, user_name: c.userName || '',
+      user_avatar: c.userAvatar || '', body: c.body || '', created_at: c.createdAt || 0,
+    };
+  }
   const CATEGORIES = [
-    { id: 'mod',     name: 'Mod',       icon: '🎮', color: '#4d9dff', descKey: 'catdesc_mod',     bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
-    { id: 'lua',     name: 'Lua 模组',  icon: '🌙', color: '#a77bff', descKey: 'catdesc_lua',     bg: 'linear-gradient(135deg,#5b3fa8,#2a1c52)' },
-    { id: 'romhack', name: 'Romhack',   icon: '🗺️', color: '#3fd39b', descKey: 'catdesc_romhack', bg: 'linear-gradient(135deg,#1e8a63,#0e3a2a)' },
-    { id: 'game',    name: 'Game 模组', icon: '🎲', color: '#ff9f45', descKey: 'catdesc_game',    bg: 'linear-gradient(135deg,#a85c1e,#522e0e)' },
-    { id: 'cs',      name: 'CS 模组',   icon: '⚔️', color: '#ff5b6e', descKey: 'catdesc_cs',      bg: 'linear-gradient(135deg,#a82533,#521218)' },
-    { id: 'action',  name: '动作集模组', icon: '🤸', color: '#48d6e8', descKey: 'catdesc_action',  bg: 'linear-gradient(135deg,#1e8a9c,#0e3a52)' },
-    { id: 'flood',   name: 'Flood',     icon: '🌊', color: '#63e6be', descKey: 'catdesc_flood',   bg: 'linear-gradient(135deg,#1e8a76,#0e3a35)' },
-    { id: 'music',   name: '音乐模组',  icon: '🎵', color: '#ff6fb5', descKey: 'catdesc_music',   bg: 'linear-gradient(135deg,#a81e6b,#52102f)' },
-    
-    { id: 'gamemode', name: '游戏模式',   icon: '🕹️', color: '#ffb454', descKey: 'catdesc_gamemode', bg: 'linear-gradient(135deg,#b86a1e,#5a320e)' },
-    { id: 'gamelevel', name: '游戏模式关卡', icon: '🧩', color: '#7dd3fc', descKey: 'catdesc_gamelevel', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
-    { id: 'customchar', name: '自定义角色', icon: '🧑', color: '#f472b6', descKey: 'catdesc_customchar', bg: 'linear-gradient(135deg,#a8326e,#52102f)' },
-    { id: 'withmoveset', name: '带招式',  icon: '🥋', color: '#fca5a5', descKey: 'catdesc_withmoveset', bg: 'linear-gradient(135deg,#a83a3a,#521414)' },
-    { id: 'command', name: '指令（旧版）', icon: '⌨️', color: '#cbd5e1', descKey: 'catdesc_command', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
-    { id: 'dynos',   name: 'DynOS',      icon: '⚙️', color: '#a3e635', descKey: 'catdesc_dynos', bg: 'linear-gradient(135deg,#5a8a1e,#2a4a0e)' },
-    { id: 'gamemodifier', name: '游戏修改器', icon: '🎛️', color: '#fbbf24', descKey: 'catdesc_gamemodifier', bg: 'linear-gradient(135deg,#8a6a1e,#4a320e)' },
-    { id: 'widdlepets', name: 'WiddlePets', icon: '🐾', color: '#f9a8d4', descKey: 'catdesc_widdlepets', bg: 'linear-gradient(135deg,#a83a6e,#52102f)' },
-    { id: 'playermodifier', name: '玩家修改器', icon: '🏃', color: '#38bdf8', descKey: 'catdesc_playermodifier', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
-    { id: 'movesets', name: '招式',      icon: '👊', color: '#fb7185', descKey: 'catdesc_movesets', bg: 'linear-gradient(135deg,#a83a4a,#52101e)' },
-    { id: 'animations', name: '动画',     icon: '🎬', color: '#c084fc', descKey: 'catdesc_animations', bg: 'linear-gradient(135deg,#6a3aa8,#321a52)' },
-    { id: 'graphicsui', name: '画面 / UI', icon: '🖼️', color: '#2dd4bf', descKey: 'catdesc_graphicsui', bg: 'linear-gradient(135deg,#1e8a7a,#0e3a32)' },
-    { id: 'joke',    name: '整活',       icon: '😂', color: '#fde047', descKey: 'catdesc_joke', bg: 'linear-gradient(135deg,#8a7a1e,#4a3e0e)' },
-    { id: 'resources', name: '资源',     icon: '📦', color: '#93c5fd', descKey: 'catdesc_resources', bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
-    
-    { id: 'hanhua',  name: '汉化',       icon: '🌏', color: '#4ade80', descKey: 'catdesc_hanhua', bg: 'linear-gradient(135deg,#1e8a4a,#0e3a20)' },
-    { id: 'utility', name: '工具辅助',    icon: '🛠️', color: '#94a3b8', descKey: 'catdesc_utility', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
-    { id: 'github',   name: 'GitHub',   icon: '🐙', color: '#b7c0cd', descKey: 'catdesc_github',  bg: 'linear-gradient(135deg,#3a414c,#161a20)' },
-    { id: 'gamebanana', name: 'GameBanana', icon: '🍌', color: '#ffd23f', descKey: 'catdesc_gamebanana', bg: 'linear-gradient(135deg,#a8861e,#4a3a0e)' },
-    { id: 'coopdx',  name: 'sm64coopdx.com', icon: '🍊', color: '#ff9f45', descKey: 'catdesc_coopdx', bg: 'linear-gradient(135deg,#b8561e,#5a2a0e)' },
-    { id: 'othersite', name: '其他网站',  icon: '🌐', color: '#7aa2f7', descKey: 'catdesc_othersite', bg: 'linear-gradient(135deg,#2a5aa8,#122a52)' },
+    { id: 'mod',     name: 'Mod',       color: '#4d9dff', descKey: 'catdesc_mod',     bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
+    { id: 'lua',     name: 'Lua 模组',  color: '#a77bff', descKey: 'catdesc_lua',     bg: 'linear-gradient(135deg,#5b3fa8,#2a1c52)' },
+    { id: 'romhack', name: 'Romhack',   color: '#3fd39b', descKey: 'catdesc_romhack', bg: 'linear-gradient(135deg,#1e8a63,#0e3a2a)' },
+    { id: 'game',    name: 'Game 模组', color: '#ff9f45', descKey: 'catdesc_game',    bg: 'linear-gradient(135deg,#a85c1e,#522e0e)' },
+    { id: 'cs',      name: 'CS 模组',   color: '#ff5b6e', descKey: 'catdesc_cs',      bg: 'linear-gradient(135deg,#a82533,#521218)' },
+    { id: 'action',  name: '动作集模组', color: '#48d6e8', descKey: 'catdesc_action',  bg: 'linear-gradient(135deg,#1e8a9c,#0e3a52)' },
+    { id: 'flood',   name: 'Flood',     color: '#63e6be', descKey: 'catdesc_flood',   bg: 'linear-gradient(135deg,#1e8a76,#0e3a53)' },
+    { id: 'music',   name: '音乐模组',  color: '#ff6fb5', descKey: 'catdesc_music',   bg: 'linear-gradient(135deg,#a81e6b,#52102f)' },
+    { id: 'gamemode', name: '游戏模式',   color: '#ffb454', descKey: 'catdesc_gamemode', bg: 'linear-gradient(135deg,#b86a1e,#5a320e)' },
+    { id: 'gamelevel', name: '游戏模式关卡', color: '#7dd3fc', descKey: 'catdesc_gamelevel', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
+    { id: 'customchar', name: '自定义角色', color: '#f472b6', descKey: 'catdesc_customchar', bg: 'linear-gradient(135deg,#a8326e,#52102f)' },
+    { id: 'withmoveset', name: '带招式',  color: '#fca5a5', descKey: 'catdesc_withmoveset', bg: 'linear-gradient(135deg,#a83a3a,#521414)' },
+    { id: 'command', name: '指令（旧版）', color: '#cbd5e1', descKey: 'catdesc_command', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
+    { id: 'dynos',   name: 'DynOS',      color: '#a3e635', descKey: 'catdesc_dynos', bg: 'linear-gradient(135deg,#5a8a1e,#2a4a0e)' },
+    { id: 'gamemodifier', name: '游戏修改器', color: '#fbbf24', descKey: 'catdesc_gamemodifier', bg: 'linear-gradient(135deg,#8a6a1e,#4a320e)' },
+    { id: 'widdlepets', name: 'WiddlePets', color: '#f9a8d4', descKey: 'catdesc_widdlepets', bg: 'linear-gradient(135deg,#a83a6e,#52102f)' },
+    { id: 'playermodifier', name: '玩家修改器', color: '#38bdf8', descKey: 'catdesc_playermodifier', bg: 'linear-gradient(135deg,#1e6a8a,#0e324a)' },
+    { id: 'movesets', name: '招式',      color: '#fb7185', descKey: 'catdesc_movesets', bg: 'linear-gradient(135deg,#a83a4a,#52101e)' },
+    { id: 'animations', name: '动画',     color: '#c084fc', descKey: 'catdesc_animations', bg: 'linear-gradient(135deg,#6a3aa8,#321a52)' },
+    { id: 'graphicsui', name: '画面 / UI', color: '#2dd4bf', descKey: 'catdesc_graphicsui', bg: 'linear-gradient(135deg,#1e8a7a,#0e3a32)' },
+    { id: 'joke',    name: '整活',       color: '#fde047', descKey: 'catdesc_joke', bg: 'linear-gradient(135deg,#8a7a1e,#4a3e0e)' },
+    { id: 'resources', name: '资源',     color: '#93c5fd', descKey: 'catdesc_resources', bg: 'linear-gradient(135deg,#1e5aa8,#0e2a52)' },
+    { id: 'hanhua',  name: '汉化',       color: '#4ade80', descKey: 'catdesc_hanhua', bg: 'linear-gradient(135deg,#1e8a4a,#0e3a20)' },
+    { id: 'utility', name: '工具辅助',    color: '#94a3b8', descKey: 'catdesc_utility', bg: 'linear-gradient(135deg,#4a5568,#1e2630)' },
   ];
   const EN_CAT = {
     mod:'Mod', lua:'Lua', romhack:'Romhack', game:'Game', cs:'CS', action:'Action Sets', flood:'Flood', music:'Music',
@@ -169,7 +259,6 @@
     command:'Command (Legacy)', dynos:'DynOS', gamemodifier:'Game Modifiers', widdlepets:'WiddlePets',
     playermodifier:'Player Modifiers', movesets:'Movesets', animations:'Animations', graphicsui:'Graphics / UI',
     joke:'Joke', resources:'Resources', hanhua:'Chinese Localization', utility:'Tools & Utility',
-    github:'GitHub', gamebanana:'GameBanana', coopdx:'sm64coopdx.com', othersite:'Other Sites',
   };
   const KEYS = { session: 'sm64mods_session', lang: 'sm64mods_lang', known: 'sm64mods_known_accounts' };
   const COUNTRIES = ['CN','US','JP','KR','GB','DE','FR','ES','IT','BR','RU','NL','CZ','PL','OTHER'];
@@ -188,42 +277,114 @@
     emailVerified: true, following: [], isOfficial: true,
     createdAt: Date.now() - 1000*60*60*24*365,
   };
-  const GH = 'https://github.com/DEDogBroXX/';
-  const DAY = 86400000;
-  const OFFICIAL_MODS = [
-    { id: 'of-puzzlebox', category: 'github', title: 'Puzzlebox 64', version: 'v1.0', download: GH+'Puzzlebox-64', tags: ['解谜','关卡','移植'], desc: '中国改版作者 Bramblewood 利用物理与化学知识设计的关卡，需要深入思考才能通关。zmzmka 修复了 EEP 命名，并将暂停传送改为主地图。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*2 },
-    { id: 'of-normal', category: 'github', title: 'A Normal ROM Hack', version: 'v1.0', download: GH+'SM64CoopDX_Mod-A-NORMAL-ROM-HACK', tags: ['关卡','移植'], desc: 'Torbi 制作的常规 ROM Hack，包含森林地图模型（B3313）、SMW 城堡音乐重制、Do the Mario 重混、Koopa 主题金属混音等内容。由 DogBro 移植。', createdAt: Date.now()-DAY*3 },
-    { id: 'of-cup', category: 'github', title: 'C-up Boost Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-C-up-Boost-Challenge', tags: ['挑战','练习','Demo'], desc: '适合新手练习 C-up boost（仰视镜头加速）的改版，目前处于体验版状态。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*4 },
-    { id: 'of-china', category: 'github', title: "Mario's Trip in China（马里奥中国行）", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Marios-Trip-in-China', tags: ['中国','关卡','移植'], desc: '第二部中国 SM64 改版，作者 LiuZijun 和 Mario104。你将游历中国各地，欣赏美景与灿烂文化，无需花费时间和金钱。由 DogBro 移植。', createdAt: Date.now()-DAY*5 },
-    { id: 'of-mariosturn', category: 'github', title: "Now It's Mario's Turn", version: 'v1.0', download: GH+'SM64CoopDX_Mod-Now-Its-Marios-Turn', tags: ['Kaizo','关卡','135星'], desc: '马里奥被迫重玩路易吉和耀西早期关卡的 kaizo-lite 合集，共 135 星。这部被搁置的老改版在关卡编辑大师 LinCrash 的帮助下逐渐复苏。', createdAt: Date.now()-DAY*6 },
-    { id: 'of-slask', category: 'github', title: "Slask's Adventure Demo 1.7.1", version: '1.7.1', download: GH+'SM64CoopDX_Mod-Slasks-Adventure-Demo-1.7.1', tags: ['中国','关卡','Demo'], desc: '史上第一部中国 Super Mario 64 改版！许多关卡以中国文化为主题。由 DogBro 移植到 sm64coopdx。', createdAt: Date.now()-DAY*7 },
-    { id: 'of-memphis', category: 'github', title: 'SM74EE Memphis Remix', version: 'v1.0', download: GH+'SM64CoopDX_Mod-SM74EE-Memphis-Remix', tags: ['高难度','SM74EE','移植'], desc: '基于 Lugmillord 的 Super Mario 74: Extreme Edition 二次改版，后期难度极高，几乎不是人类能打——而且不只是后期不可行。由 DogBro 移植。', createdAt: Date.now()-DAY*8 },
-    { id: 'of-starroad', category: 'github', title: 'Star Road Masters Challenge', version: 'Demo', download: GH+'SM64CoopDX_Mod-Star_Road_Masters_Challenge', tags: ['Star Road','挑战','Demo'], desc: '以《Super Mario Star Road》为基础创意改编的 ROM hack，风格类似《SM64 Masters Challenge》，加入更多创新平台跳跃设计和剧情元素。目前为 2020 年末旧 Demo 版本。', createdAt: Date.now()-DAY*9 },
-    { id: 'of-releasio', category: 'github', title: 'Super Releasio 64', version: 'v1.0', download: GH+'SM64CoopDX_Mod-Super-Releasio-64', tags: ['Toad','硬核','移植'], desc: 'Kaze 打造的改版，玩家操控 Toad，在由 Toad 构成的关卡中聆听 Toad 之歌。Toad 的许多动作会瞬间获得极高速度。由 DogBro 移植。', createdAt: Date.now()-DAY*10 },
-    { id: 'of-cs-toad', category: 'github', title: 'CS Astronaut Toad（宇航员奇诺比奥）', version: 'v1.0', download: GH+'SM64CoopDX-Mod-CS_Astronaut_Toad', tags: ['CS','角色','Toad'], desc: '为 sm64coopdx 制作的 CS 模组，宇航员造型的 Toad 角色。', createdAt: Date.now()-DAY*1 },
-  ];
+  const OFFICIAL_MOD_IDS = ['of-puzzlebox','of-normal','of-cup','of-china','of-mariosturn','of-slask','of-memphis','of-starroad','of-releasio','of-cs-toad'];
+  const OFFICIAL_MODS = [];
 
   
-  let users = [], mods = [], notifications = [];
+  let users = [], mods = [], notifications = [], forumTopics = [], forumPosts = [], messages = [], comments = [];
   let currentUser = null;
   let activeCategory = 'all', searchQuery = '', sortBy = 'newest';
+  let currentPage = 1;
+  const PAGE_SIZE = 12;
+  let commentDraft = '', commentModId = null;
+  let lightboxImages = [], lightboxIndex = 0;
+  let cropImg = null, cropView = { w: 0, h: 0 }, cropBox = { x: 0, y: 0, w: 0, h: 0 }, cropInit = false;
+  let homeScrollY = 0;
   let pendingAvatar = null, profileAvatar = null, pendingCover = null;
   let editingModId = null, viewingUserId = null, currentDetailId = null;
   let draftFiles = [], draftImages = [], draftLinks = [], draftVideos = [];
   let loading = true, offline = false;
   let uiLang = 'zh-CN';
+  const ADMIN_EMAIL = '1062620173@qq.com';
+  let forumSearch = '', currentTopicId = null, forumAttach = [], adminTab = 'regusers';
+  let dmPeerId = null, dmSearchQuery = '';
+  let syncTimer = null, syncing = false, knownModIds = new Set(), knownNotifIds = new Set(), knownMsgIds = new Set();
 
   
   const $  = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   function escapeHtml(str) {
-    return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function plainDesc(text) {
+    return String(text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s{0,3}>\s?/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '')
+      .replace(/^\s*\d+[.)]\s+/gm, '')
+      .replace(/[`*_~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function renderMarkdown(src) {
+    let text = String(src || '').replace(/\r\n?/g, '\n');
+    const blocks = [];
+    text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (m, lang, code) => {
+      blocks.push('<pre class="md-code"><code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>');
+      return '\u0000' + (blocks.length - 1) + '\u0000';
+    });
+    const inline = s2 => {
+      let h = escapeHtml(s2);
+      h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+      h = h.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" loading="lazy">');
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      h = h.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+      h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+      h = h.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+      return h;
+    };
+    const isBlock = l => /^\u0000\d+\u0000$/.test(l) || /^#{1,6}\s+/.test(l) || /^\s*[-*+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l) || /^\s*>\s?/.test(l);
+    const lines = text.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const ph = line.match(/^\u0000(\d+)\u0000$/);
+      if (ph) { out.push(blocks[+ph[1]]); i++; continue; }
+      if (/^\s*$/.test(line)) { i++; continue; }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+      if (/^#{1,6}\s+/.test(line)) {
+        const lv = Math.min(6, line.match(/^#+/)[0].length);
+        out.push('<h' + lv + '>' + inline(line.replace(/^#{1,6}\s+/, '')) + '</h' + lv + '>');
+        i++; continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        const arr = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) { arr.push(inline(lines[i].replace(/^\s*>\s?/, ''))); i++; }
+        out.push('<blockquote>' + arr.join('<br>') + '</blockquote>');
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const arr = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { arr.push('<li>' + inline(lines[i].replace(/^\s*[-*+]\s+/, '')) + '</li>'); i++; }
+        out.push('<ul>' + arr.join('') + '</ul>');
+        continue;
+      }
+      if (/^\s*\d+[.)]\s+/.test(line)) {
+        const arr = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { arr.push('<li>' + inline(lines[i].replace(/^\s*\d+[.)]\s+/, '')) + '</li>'); i++; }
+        out.push('<ol>' + arr.join('') + '</ol>');
+        continue;
+      }
+      const para = [];
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlock(lines[i])) { para.push(inline(lines[i])); i++; }
+      out.push('<p>' + para.join('<br>') + '</p>');
+    }
+    return out.join('\n');
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 9); }
 
   
   function dict(lang) { return (window.I18N && window.I18N[lang]) || window.I18N['zh-CN'] || {}; }
-  function t(key) { return dict(uiLang)[key] || dict('zh-CN')[key] || key; }
+  function t(key, vars) {
+    let str = dict(uiLang)[key] || dict('zh-CN')[key] || key;
+    if (vars) for (const k in vars) str = str.replace(new RegExp('\\{' + k + '\\}', 'g'), vars[k]);
+    return str;
+  }
   function currentLang() {
     if (currentUser && currentUser.language) return currentUser.language;
     return uiLang;
@@ -244,6 +405,7 @@
   }
   function getCat(id) { return CATEGORIES.find(c => c.id === id) || CATEGORIES[0]; }
   function getUser(id) { return users.find(u => u.id === id) || null; }
+  function isAdmin() { return !!(currentUser && (currentUser.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()); }
 
   function formatDate(ts) {
     const diff = Date.now() - ts;
@@ -305,35 +467,44 @@
       console.error('加载数据失败', e);
       users = []; mods = []; notifications = []; offline = true;
     }
+    try {
+      const [tRows, pRows] = await Promise.all([
+        dbFetchAll('forum_topics'), dbFetchAll('forum_posts'),
+      ]);
+      forumTopics = (tRows || []).map(rowToTopic);
+      forumPosts = (pRows || []).map(rowToPost);
+    } catch (e) { forumTopics = []; forumPosts = []; }
+    try {
+      const msgRows = await dbFetchAll('direct_messages');
+      messages = (msgRows || []).map(rowToMessage);
+    } catch (e) { messages = []; }
+    try {
+      const cRows = await dbFetchAll('mod_comments');
+      comments = (cRows || []).map(rowToComment);
+    } catch (e) { comments = []; }
     const sid = localStorage.getItem(KEYS.session);
-    currentUser = sid ? users.find(u => u.id === sid) || null : null;
+    currentUser = sid ? users.find(u => u.id === sid && u.approved !== false) || null : null;
+    if (!currentUser && sid) localStorage.removeItem(KEYS.session);
     await ensureOfficial();
   }
   async function ensureOfficial() {
     if (offline) return;
-    let inserted = false;
+    let changed = false;
+    const removedCats = ['github','gamebanana','coopdx','othersite'];
     try {
-      if (!users.find(u => u.id === OFFICIAL_USER.id)) {
-        const u = { ...OFFICIAL_USER, avatar: defaultAvatar('DEDogBroXX') };
-        await dbInsert('users', userToRow(u));
-        users.push(u); inserted = true;
+      const stale = mods.filter(m => OFFICIAL_MOD_IDS.includes(m.id) || removedCats.includes(m.category));
+      for (const m of stale) {
+        try { await dbDelete('mods', m.id); await dbDeleteWhere('notifications', 'mod_id', m.id); } catch (e) {}
       }
-      for (const m of OFFICIAL_MODS) {
-        const existing = mods.find(x => x.id === m.id);
-        if (!existing) {
-          const mod = { ...m, files: [], images: [], authorId: OFFICIAL_USER.id, authorName: OFFICIAL_USER.name, authorAvatar: defaultAvatar('DEDogBroXX'), downloads: 0, likes: 0, likedBy: [] };
-          try { await dbInsert('mods', modToRow(mod)); mods.push(mod); inserted = true; } catch (e) {}
-        } else if (existing.category !== m.category) {
-          
-          existing.category = m.category;
-          try { await dbUpdate('mods', m.id, { category: m.category }); inserted = true; } catch (e) {}
-        }
+      if (stale.length) {
+        mods = mods.filter(m => !stale.includes(m));
+        notifications = notifications.filter(n => !stale.some(m => m.id === n.modId));
+        changed = true;
       }
-    } catch (e) { console.warn('官方数据初始化失败', e); }
-    if (inserted) {
+    } catch (e) { console.warn('清理旧数据失败', e); }
+    if (changed) {
       try {
         mods = (await dbFetchAll('mods')).map(rowToMod);
-        users = (await dbFetchAll('users')).map(rowToUser);
       } catch (e) {}
     }
   }
@@ -380,7 +551,12 @@
     }
     return fallbackHash(salted);
   }
-  function isValidEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()); }
+  function isValidEmail(email) { return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(email.trim()) && !/\.\./.test(email) && email.trim().length <= 254; }
+  function isTempEmail(email) {
+    const domain = email.trim().split('@')[1].toLowerCase();
+    const blocked = ['mailinator.com','tempmail.com','guerrillamail.com','10minutemail.com','throwaway.email','yopmail.com','trashmail.com','fakeinbox.com','temp-mail.org','getnada.com','dispostable.com','maildrop.cc','sharklasers.com','spam4.me','mintemail.com','mytrashmail.com','noemail.net','nowmymail.com','emailondeck.com','mailexpire.com','tempr.email','discard.email','deadaddress.com','brefmail.com','nurhp.de','spambog.com','weg-werf-email.de','kaspop.com','incognitomail.com'];
+    return blocked.includes(domain) || /^(tmp|temp|test|fake|trash|spam|throwaway|noreply|no-reply)$/i.test(domain.split('.')[0]);
+  }
 
   function openModal(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
   function closeModal(id) {
@@ -440,17 +616,26 @@
     badge.hidden = n === 0;
     badge.textContent = n > 99 ? '99+' : String(n);
   }
+  function notifText(n) {
+    if (n.type === 'mod_approved') return `<strong style="color:var(--green)">${escapeHtml(t('mod_approved_msg'))}</strong> · ${escapeHtml(n.modTitle)}`;
+    if (n.type === 'mod_rejected') return `<strong style="color:var(--red)">${escapeHtml(t('mod_rejected_msg'))}</strong> · ${escapeHtml(n.modTitle)}<br><span style="color:var(--muted);font-size:12px">${escapeHtml(n.reason)}</span>`;
+    if (n.type === 'reg_approved') return `<strong style="color:var(--green)">${escapeHtml(t('status_approved'))}</strong> · ${escapeHtml(n.modTitle)}`;
+    if (n.type === 'reg_rejected') return `<strong style="color:var(--red)">${escapeHtml(t('status_rejected'))}</strong> · ${escapeHtml(n.reason)}`;
+    if (n.type === 'comment') return `<strong>${escapeHtml(n.fromName)}</strong> ${escapeHtml(t('notif_comment'))} <strong>${escapeHtml(n.modTitle)}</strong>`;
+    if (n.type === 'dm') return `<strong>${escapeHtml(n.fromName)}</strong> ${escapeHtml(t('notif_dm'))}`;
+    return `<strong>${escapeHtml(n.fromName)}</strong> ${escapeHtml(t('notif_template'))} <strong>${escapeHtml(n.modTitle)}</strong>`;
+  }
   function renderNotifPanel() {
     const list = notifications.filter(n => n.toUserId === currentUser.id).sort((a,b) => b.createdAt - a.createdAt);
     $('#notifList').innerHTML = list.length ? list.map(n => `
-      <div class="notif-item ${n.read ? '' : 'unread'}" data-notif="${n.id}" data-mod="${n.modId}">
+      <div class="notif-item ${n.read ? '' : 'unread'}" data-notif="${n.id}" data-mod="${n.modId}" data-type="${escapeHtml(n.type || 'publish')}" ${n.modId || n.type === 'dm' ? '' : 'style="cursor:default"'}>
         <img src="${escapeHtml(n.fromAvatar || defaultAvatar(n.fromName))}" alt="">
         <div class="notif-body">
-          <p><strong>${escapeHtml(n.fromName)}</strong> ${escapeHtml(t('notif_template'))} <strong>${escapeHtml(n.modTitle)}</strong></p>
+          <p>${notifText(n)}</p>
           <span>${formatDate(n.createdAt)}</span>
         </div>
         ${n.read ? '' : '<span class="notif-dot"></span>'}
-      </div>`).join('') : `<div class="notif-empty">🔕<p>${escapeHtml(t('notif_empty'))}</p></div>`;
+      </div>`).join('') : `<div class="notif-empty"><p>${escapeHtml(t('notif_empty'))}</p></div>`;
   }
   async function markNotifRead(id) {
     const n = notifications.find(x => x.id === id);
@@ -475,7 +660,6 @@
     $('#loginError').hidden = true;
     $('#registerError').hidden = true;
   }
-  // 从数据库重新拉取用户列表（避免本地列表为空/过期时误判"账号不存在"或重复注册）
   async function refreshUsersFromDB() {
     try {
       const rows = await dbFetchAll('users');
@@ -490,29 +674,38 @@
     const pw = $('#regPassword').value;
     const confirm = $('#regConfirm').value;
     $('#registerError').hidden = true;
-    if (!name) return showError('#registerError', '请输入昵称');
+    if (name.length < 2) return showError('#registerError', '昵称至少需要 2 个字符');
     if (!isValidEmail(email)) return showError('#registerError', '请输入有效的邮箱地址（如 name@example.com）');
-    if (pw.length < 6) return showError('#registerError', '密码至少需要 6 位');
+    if (isTempEmail(email)) return showError('#registerError', '不支持使用临时邮箱注册，请使用常用邮箱');
+    if (pw.length < 8) return showError('#registerError', '密码至少需要 8 位');
+    if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return showError('#registerError', '密码需同时包含字母和数字');
     if (pw !== confirm) return showError('#registerError', '两次输入的密码不一致');
     
     await refreshUsersFromDB();
     if (users.some(u => (u.email || '').toLowerCase() === email.toLowerCase())) return showError('#registerError', '该邮箱已注册，请直接登录');
 
+    const isAdmin = email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
     const user = {
       id: uid(), name, email, passwordHash: await hashPassword(pw),
       avatar: pendingAvatar || defaultAvatar(name),
       region: '', status: '这位玩家很低调～', country: '', language: uiLang, timezone: 'Asia/Shanghai',
-      links: [], emailVerified: true, following: [], isOfficial: false, createdAt: Date.now(),
+      links: [], emailVerified: true, approved: isAdmin, following: [], isOfficial: false, createdAt: Date.now(),
     };
     try { await dbInsert('users', userToRow(user)); }
     catch (err) { return showError('#registerError', '注册失败：' + err.message); }
-    users.push(user); currentUser = user; saveSession(); rememberAccount(user);
+    users.push(user);
     pendingAvatar = null;
     $('#regAvatar').value = ''; $('#regAvatarPreview').src = '';
     $('#regAvatarPreview').classList.remove('has-avatar');
-    $('#registerForm').reset(); closeAllModals();
-    applyI18n(); renderAll();
-    toast('注册成功，欢迎 ' + name + '！');
+    $('#registerForm').reset();
+    if (isAdmin) {
+      currentUser = user; dmPeerId = null; saveSession(); rememberAccount(user);
+      closeAllModals(); applyI18n(); renderAll();
+      toast('管理员账号注册成功，欢迎 ' + name + '！');
+    } else {
+      closeAllModals(); switchAuthTab('login');
+      toast(t('reg_review_notice'), false, 4200);
+    }
   }
   async function handleLogin(e) {
     e.preventDefault();
@@ -530,13 +723,14 @@
       ok = users.filter(sameEmail).find(u => u.passwordHash === hash);
     }
     if (!ok) return showError('#loginError', '密码错误，请重试');
-    currentUser = ok; saveSession(); rememberAccount(ok);
+    if (ok.approved === false) return showError('#loginError', t('reg_review_notice'));
+    currentUser = ok; dmPeerId = null; saveSession(); rememberAccount(ok);
     $('#loginForm').reset(); closeAllModals();
     applyI18n(); renderAll();
     toast('欢迎回来，' + ok.name + '！');
   }
   function handleLogout() {
-    currentUser = null; saveSession();
+    currentUser = null; dmPeerId = null; saveSession();
     uiLang = localStorage.getItem(KEYS.lang) || 'zh-CN';
     applyI18n(); renderAll();
     $('#userDropdown').hidden = true; $('#notifPanel').hidden = true;
@@ -553,6 +747,12 @@
         dbDeleteWhere('notifications', 'to_user_id', id),
         dbDeleteWhere('notifications', 'from_user_id', id),
       ]);
+      try {
+        await Promise.all([
+          dbDeleteWhere('direct_messages', 'sender_id', id),
+          dbDeleteWhere('direct_messages', 'receiver_id', id),
+        ]);
+      } catch (e) {}
       const affected = users.filter(u => (u.following || []).includes(id));
       for (const u of affected) {
         const nf = (u.following || []).filter(x => x !== id);
@@ -562,6 +762,7 @@
     } catch (e) { toast('注销失败，请重试：' + e.message, true); return; }
     mods = mods.filter(m => m.authorId !== id);
     notifications = notifications.filter(n => n.toUserId !== id && n.fromUserId !== id);
+    messages = messages.filter(m => m.senderId !== id && m.receiverId !== id);
     users = users.filter(u => u.id !== id);
     forgetAccount(id); currentUser = null; saveSession(); closeAllModals(); renderAll();
     toast('账号已注销');
@@ -587,14 +788,13 @@
   function renderCategories() {
     const counts = {};
     mods.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
-    const allTab = `<button class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all" style="--cat-color:var(--star)" role="tab">🌟 ${escapeHtml(t('cat_all'))} <span class="cat-count">${mods.length}</span></button>`;
+    const allTab = `<button class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all" style="--cat-color:var(--star)" role="tab">${escapeHtml(t('cat_all'))}<span class="cat-count">${mods.length}</span></button>`;
     const tabs = CATEGORIES.map(c =>
-      `<button class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat-color:${c.color}" role="tab"><span class="cat-icon">${c.icon}</span>${escapeHtml(catName(c))}<span class="cat-count">${counts[c.id] || 0}</span></button>`
+      `<button class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat-color:${c.color}" role="tab">${escapeHtml(catName(c))}<span class="cat-count">${counts[c.id] || 0}</span></button>`
     ).join('');
     $('#categoryTabs').innerHTML = allTab + tabs;
     $('#categoryCards').innerHTML = CATEGORIES.map(c =>
       `<div class="category-card" data-cat="${c.id}" style="--cat-color:${c.color}">
-        <div class="cc-icon">${c.icon}</div>
         <h3>${escapeHtml(catName(c))}</h3>
         <p>${escapeHtml(t(c.descKey))}</p>
         <span class="cc-count">${counts[c.id] || 0} ${escapeHtml(t('stat_mods'))} →</span>
@@ -602,10 +802,14 @@
     ).join('');
   }
   function getFilteredMods() {
+    const admin = isAdmin();
     let list = mods.filter(m => {
+      if (!admin && m.status && m.status !== 'approved') {
+        if (!(currentUser && m.authorId === currentUser.id)) return false;
+      }
       const catOk = activeCategory === 'all' || m.category === activeCategory;
       const q = searchQuery.trim().toLowerCase();
-      const searchOk = !q || `${m.title} ${m.desc} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
+      const searchOk = !q || `${m.title} ${plainDesc(m.desc)} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
       return catOk && searchOk;
     });
     list.sort((a, b) => {
@@ -617,41 +821,71 @@
     return list;
   }
   function coverHTML(m) {
-    if (m.cover) return `<img src="${escapeHtml(m.cover)}" alt="" onerror="this.style.display='none'"><div class="mod-cover-emoji">${getCat(m.category).icon}</div>`;
-    return `<div class="mod-cover-emoji">${getCat(m.category).icon}</div>`;
+    if (m.cover) return `<img src="${escapeHtml(m.cover)}" alt="" onerror="this.style.display='none'">`;
+    return '';
   }
   function modCardHTML(m) {
     const cat = getCat(m.category);
     const tags = (m.tags || []).slice(0, 3).map(t2 => `<span class="mod-tag">#${escapeHtml(t2)}</span>`).join('');
     return `<article class="mod-card" data-id="${m.id}" style="--cat-color:${cat.color}" tabindex="0">
       <div class="mod-cover" style="--cover-bg:${cat.bg}">${coverHTML(m)}
-        <span class="mod-badge">${cat.icon} ${escapeHtml(catName(cat))}</span>
-        ${m.version ? `<span class="mod-version">${escapeHtml(m.version)}</span>` : ''}
+        <span class="mod-badge">${escapeHtml(catName(cat))}</span>
+        ${m.status === 'pending' ? `<span class="mod-version mod-status-pending">${escapeHtml(t('status_pending'))}</span>` : ''}
+        ${m.status === 'rejected' ? `<span class="mod-version mod-status-rejected">${escapeHtml(t('status_rejected'))}</span>` : ''}
+        ${(!m.status || m.status === 'approved') && m.version ? `<span class="mod-version">${escapeHtml(m.version)}</span>` : ''}
       </div>
       <div class="mod-body">
-        <div class="mod-title">${escapeHtml(m.title)}</div>
-        <div class="mod-desc">${escapeHtml(m.desc).replace(/\n/g,' ')}</div>
+        <div class="mod-title">${m.isRepost ? `<span class="repost-chip">${escapeHtml(t('repost_badge'))}</span>` : ''}${escapeHtml(m.title)}</div>
+        <div class="mod-desc">${escapeHtml(plainDesc(m.desc).slice(0, 160))}</div>
         <div class="mod-tags">${tags}</div>
         <div class="mod-meta">
           <span class="mod-author" data-user="${m.authorId}" title="查看资料" style="cursor:pointer"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt=""><span>${escapeHtml(m.authorName)}</span></span>
-          <div class="mod-stats"><span>⬇ ${formatNum(m.downloads||0)}</span><span>❤️ ${formatNum(m.likes||0)}</span></div>
+          <div class="mod-stats"><span>${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span><span>${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span></div>
         </div>
       </div>
     </article>`;
   }
+  function paginationHTML(total, pages) {
+    const items = [];
+    const start = Math.max(1, Math.min(currentPage - 2, pages - 4));
+    const end = Math.min(pages, start + 4);
+    if (start > 1) { items.push(1); if (start > 2) items.push('...'); }
+    for (let i = start; i <= end; i++) items.push(i);
+    if (end < pages) { if (end < pages - 1) items.push('...'); items.push(pages); }
+    const nums = items.map(n => n === '...'
+      ? '<span class="page-dots">...</span>'
+      : `<button type="button" class="page-btn ${n === currentPage ? 'active' : ''}" data-page="${n}">${n}</button>`).join('');
+    return `<button type="button" class="page-btn page-nav" data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''}>${escapeHtml(t('page_prev'))}</button>${nums}<button type="button" class="page-btn page-nav" data-page="${currentPage + 1}" ${currentPage >= pages ? 'disabled' : ''}>${escapeHtml(t('page_next'))}</button><span class="page-info">${escapeHtml(t('page_info', { page: currentPage, pages, total }))}</span>`;
+  }
   function renderMods() {
     const grid = $('#modGrid');
-    if (loading) { grid.innerHTML = `<div class="loading-state">🔄 ${escapeHtml(t('loading'))}</div>`; $('#emptyState').hidden = true; return; }
+    const pg = $('#pagination');
+    if (loading) {
+      grid.innerHTML = `<div class="loading-state">${escapeHtml(t('loading'))}</div>`;
+      $('#emptyState').hidden = true;
+      if (pg) { pg.hidden = true; pg.innerHTML = ''; }
+      return;
+    }
     const list = getFilteredMods();
     if (list.length === 0) {
       grid.innerHTML = '';
       $('#emptyState').hidden = false;
+      if (pg) { pg.hidden = true; pg.innerHTML = ''; }
       $('#emptyText').textContent = offline
-        ? '无法连接数据库，请检查网络后刷新:('
-        : (mods.length === 0 ? t('empty_site') : (searchQuery ? `没有找到与“${searchQuery}”相关的模组。` : t('empty_text')));
+        ? t('load_offline')
+        : (mods.length === 0 ? t('empty_site') : (searchQuery ? t('search_no_result', { q: searchQuery }) : t('empty_text')));
+      currentPage = 1;
     } else {
-      grid.innerHTML = list.map(modCardHTML).join('');
+      const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      if (currentPage < 1) currentPage = 1;
+      if (currentPage > pages) currentPage = pages;
+      const shown = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+      grid.innerHTML = shown.map(modCardHTML).join('');
       $('#emptyState').hidden = true;
+      if (pg) {
+        if (pages > 1) { pg.hidden = false; pg.innerHTML = paginationHTML(list.length, pages); }
+        else { pg.hidden = true; pg.innerHTML = ''; }
+      }
     }
     $('#statMods').textContent = mods.length;
     $('#statUsers').textContent = users.filter(u => !u.isOfficial).length;
@@ -662,28 +896,42 @@
       $('#authArea').hidden = true; $('#userArea').hidden = false;
       $('#userAvatarSmall').src = currentUser.avatar || defaultAvatar(currentUser.name);
       $('#userNameSmall').textContent = currentUser.name;
+      const adminBtn = $('#adminMenuBtn');
+      if (adminBtn) adminBtn.hidden = !isAdmin();
     } else {
       $('#authArea').hidden = false; $('#userArea').hidden = true;
     }
+    renderDmBadge();
   }
   function renderAll() {
-    renderCategories(); renderMods(); renderUserArea(); renderBell();
+    renderCategories(); renderMods(); renderUserArea(); renderBell(); renderDmBadge(); renderForum();
     if (!$('#notifPanel').hidden) renderNotifPanel();
+    if (!loading) {
+      const r = parseRoute();
+      if (r.view === 'mod' && currentView === 'mod') renderModPage(r.id, true);
+      else if (r.view === 'user' && currentView === 'user') { viewingUserId = r.id; renderUserProfile(); }
+    }
   }
 
   
-  function resetDraft() { draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; }
+  function resetDraft() { draftFiles = []; draftImages = []; draftVideos = []; pendingCover = null; cropImg = null; }
+  function syncRepostUI() {
+    const cb = $('#pubRepost');
+    const input = $('#pubRepostSource');
+    if (!cb || !input) return;
+    input.hidden = !cb.checked;
+    if (!cb.checked) input.value = '';
+  }
   function renderDraftVideos() {
     $('#videoList').innerHTML = draftVideos.map((v, i) => `
       <div class="dynamic-item">
-        <span class="di-icon">${v.type === 'file' ? '🎞️' : '🎬'}</span>
         <span class="di-name" title="${escapeHtml(v.name || v.url)}">${escapeHtml(v.name || v.url)}</span>
         ${v.uploading ? '<span class="di-up">上传中…</span>' : ''}
         <button type="button" class="di-del" data-del-video="${i}">×</button>
       </div>`).join('');
   }
   function addVideoLinkRow() {
-    const url = prompt('请输入视频链接（B站 / YouTube / mp4 直链等，https:// 开头）：');
+    const url = prompt('请输入视频链接：', '');
     if (!url) return;
     const clean = url.trim();
     if (!/^https?:\/\//i.test(clean)) return toast('链接需以 http:// 或 https:// 开头', true);
@@ -706,7 +954,7 @@
       if (url) { item.url = url; }
       else {
         
-        const link = prompt('视频「' + file.name + '」上传失败（可能未创建 mod-videos 存储桶或文件过大），请贴视频外链（留空则跳过）：');
+        const link = prompt('视频「' + file.name + '」上传失败（可能未创建 mod-videos 存储桶或文件过大），请贴视频外链（留空则跳过）：', '');
         if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
         else { draftVideos = draftVideos.filter(x => x !== item); }
       }
@@ -714,27 +962,30 @@
     }
   }
   function renderDraftFiles() {
-    $('#downloadList').innerHTML = draftFiles.map((f, i) => `
-      <div class="dynamic-item">
-        <span class="di-icon">${f.type === 'file' ? '📦' : '🔗'}</span>
+    $('#downloadList').innerHTML = draftFiles.map((f, i) => {
+      const state = f.uploading ? `<span class="di-up">上传中…</span>` : '';
+      return `<div class="dynamic-item">
         <span class="di-name" title="${escapeHtml(f.name || f.url)}">${escapeHtml(f.name || f.url)}</span>
-        ${f.uploading ? '<span class="di-up">上传中…</span>' : ''}
+        ${state}
         <button type="button" class="di-del" data-del-file="${i}">×</button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
   function renderDraftImages() {
     $('#imageList').innerHTML = draftImages.map((src, i) => `
       <div class="image-thumb"><img src="${escapeHtml(src)}" alt="" onerror="this.style.opacity=.3"><button type="button" data-del-img="${i}">×</button></div>`).join('');
   }
   function addLinkRow() {
-    const url = prompt('请输入下载链接（https://...）：');
+    const url = prompt('请输入 mod 链接：', '');
     if (!url) return;
     if (!/^https?:\/\//i.test(url)) return toast('链接需以 http:// 或 https:// 开头', true);
     draftFiles.push({ type: 'link', name: url, url });
     renderDraftFiles();
   }
   async function addFiles(files) {
+    const MAX = 50 * 1024 * 1024;
     for (const file of Array.from(files)) {
+      if (file.size > MAX) { toast('「' + file.name + '」超过 50MB，无法上传', true); continue; }
       const item = { type: 'file', name: file.name, url: '', uploading: true };
       draftFiles.push(item); renderDraftFiles();
       const path = 'mod-files/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_');
@@ -742,9 +993,8 @@
       item.uploading = false;
       if (url) { item.url = url; }
       else {
-        
-        const link = prompt('「' + file.name + '」上传失败（可能存储已满），请改用外链地址（留空则跳过）：');
-        if (link && /^https?:\/\//i.test(link)) { item.type = 'link'; item.url = link; item.name = link; }
+        const link = prompt('「' + file.name + '」上传失败（可能存储已满），请改用外链地址（留空则跳过）：', '');
+        if (link && /^https?:\/\//i.test(link.trim())) { item.type = 'link'; item.url = link.trim(); item.name = item.url; }
         else { draftFiles = draftFiles.filter(x => x !== item); }
       }
       renderDraftFiles();
@@ -758,7 +1008,7 @@
       if (url) { draftImages.push(url); }
       else {
         
-        const link = prompt('图片「' + file.name + '」上传失败，请输入图片外链（留空则用本地预览）：');
+        const link = prompt('图片「' + file.name + '」上传失败，请输入图片外链（留空则用本地预览）：', '');
         if (link && /^https?:\/\//i.test(link)) draftImages.push(link);
         else {
           const reader = new FileReader();
@@ -777,6 +1027,9 @@
     $('#publishError').hidden = true;
     $('#pubDescCount').textContent = '0';
     resetDraft();
+    $('#pubRepost').checked = !!(mod && mod.isRepost);
+    $('#pubRepostSource').value = (mod && mod.repostSource) || '';
+    syncRepostUI();
     const select = $('#pubCategory');
     if (!select.options.length || select.options.length !== CATEGORIES.length + 1) {
       select.innerHTML = '<option value="">请选择分类</option>' + CATEGORIES.map(c => `<option value="${c.id}">${c.icon} ${escapeHtml(catName(c))}</option>`).join('');
@@ -786,7 +1039,7 @@
     renderDraftFiles(); renderDraftImages(); renderDraftVideos();
     $('#pubCoverPreview').src = ''; $('#pubCoverPreview').classList.remove('has-cover');
     if (mod) {
-      $('.modal-head h2').textContent = t('detail_edit');
+      $('#publishModal .modal-head h2').textContent = t('detail_edit');
       $('#pubCategory').value = mod.category;
       $('#pubVersion').value = mod.version || '';
       $('#pubTitle').value = mod.title;
@@ -802,7 +1055,7 @@
       renderDraftFiles(); renderDraftImages(); renderDraftVideos();
       form.querySelector('button[type=submit]').textContent = t('pub_save');
     } else {
-      $('.modal-head h2').textContent = t('pub_title');
+      $('#publishModal .modal-head h2').textContent = t('pub_title');
       form.querySelector('button[type=submit]').textContent = t('pub_submit');
     }
     openModal('publishModal');
@@ -832,33 +1085,37 @@
       else if (!cover) return showError('#publishError', '封面上传失败，请填写封面图片链接');
     }
     const version = $('#pubVersion').value.trim();
+    const isRepost = $('#pubRepost').checked;
+    const repostSource = isRepost ? $('#pubRepostSource').value.trim() : '';
     const data = {
-      category, title, desc, cover, tags, version,
+      category, title, desc, cover, tags, version, isRepost, repostSource,
       files: validFiles, images: draftImages.filter(Boolean), videos: validVideos, download: primaryDownload,
     };
     let videosDropped = false;
+    const admin = isAdmin();
     if (editingModId) {
       const mod = mods.find(m => m.id === editingModId);
-      if (mod && mod.authorId === currentUser.id) {
-        const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, videos: validVideos, updated_at: Date.now() };
+      if (mod && (mod.authorId === currentUser.id || admin)) {
+        const patch = { category, title, description: desc, download: primaryDownload, cover, tags, version, files: validFiles, images: data.images, videos: validVideos, updated_at: Date.now(), is_repost: isRepost, repost_source: repostSource };
         try { videosDropped = !(await dbSaveMod('update', mod.id, patch, validVideos.length)); }
         catch (err) { return showError('#publishError', '保存失败：' + err.message); }
         Object.assign(mod, data, { updatedAt: Date.now() });
         if (videosDropped) mod.videos = [];
-        toast(t('pub_save') + (videosDropped ? '（视频未保存：请先执行 supabase-upgrade-v4.sql）' : ' ✓'), videosDropped);
+        toast(t('pub_save') + (videosDropped ? t('video_not_saved') : ''), videosDropped);
       }
     } else {
       const newMod = {
         id: uid(), ...data,
         authorId: currentUser.id, authorName: currentUser.name, authorAvatar: currentUser.avatar,
         downloads: 0, likes: 0, likedBy: [], createdAt: Date.now(),
+        status: admin ? 'approved' : 'pending', rejectReason: '', reviewedAt: admin ? Date.now() : 0,
       };
       try { videosDropped = !(await dbSaveMod('insert', null, modToRow(newMod), validVideos.length)); }
       catch (err) { return showError('#publishError', '发布失败：' + err.message); }
       if (videosDropped) newMod.videos = [];
       mods.unshift(newMod);
-      await pushNotificationsForFollowers(newMod);
-      toast(videosDropped ? '模组已发布，但视频未保存：请先在 Supabase 执行 supabase-upgrade-v4.sql' : '模组发布成功！已关注你的玩家会收到通知', videosDropped);
+      if (admin) { await pushNotificationsForFollowers(newMod); toast('模组发布成功！已关注你的玩家会收到通知'); }
+      else toast(t('mod_review_required'), false, 4200);
     }
     closeModal('publishModal'); renderAll();
   }
@@ -888,10 +1145,15 @@
     try {
       await dbDelete('mods', id);
       await dbDeleteWhere('notifications', 'mod_id', id);
+      await dbDeleteWhere('mod_comments', 'mod_id', id).catch(() => {});
     } catch (e) { toast('删除失败，请重试', true); return; }
+    const wasViewing = currentDetailId === id;
     mods = mods.filter(m => m.id !== id);
     notifications = notifications.filter(n => n.modId !== id);
-    closeAllModals(); renderAll(); toast(t('detail_delete') + ' ✓');
+    comments = comments.filter(c => c.modId !== id);
+    closeAllModals();
+    if (wasViewing) { currentDetailId = null; goHome(); }
+    renderAll(); toast(t('detail_delete'));
   }
 
   
@@ -900,11 +1162,27 @@
     const list = (m.files && m.files.length) ? m.files : (m.download ? [{ type:'link', name:m.download, url:m.download }] : []);
     if (!list.length) return `<span class="btn btn-ghost" style="cursor:default">${escapeHtml(t('detail_no_download'))}</span>`;
     return list.map(f => {
-      const label = f.type === 'file' ? '📦 ' + escapeHtml(f.name || '下载文件') : '🔗 ' + escapeHtml(f.name || '打开链接');
-      return `<a class="btn btn-primary" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" data-download="${m.id}">${label}</a>`;
+      const isFile = f.type === 'file';
+      const label = isFile ? escapeHtml(f.name || t('detail_download_file')) : escapeHtml(f.name || t('detail_open_link'));
+      const attrs = isFile
+        ? `data-direct="${escapeHtml(f.name || 'download')}"`
+        : `target="_blank" rel="noopener noreferrer"`;
+      return `<a class="btn btn-primary" href="${escapeHtml(f.url)}" ${attrs} data-download="${m.id}">${label}</a>`;
     }).join('');
   }
-  
+  async function directDownload(url, name) {
+    if (!url) return;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const obj = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = obj; a.download = name || 'download';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(obj), 5000);
+    } catch (e) { window.open(url, '_blank', 'noopener'); }
+  }
   function videoHTML(v) {
     const url = typeof v === 'string' ? v : (v && v.url) || '';
     const name = typeof v === 'string' ? '' : (v && v.name) || '';
@@ -920,46 +1198,323 @@
     if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url) || /\/storage\/v1\/object\/public\/mod-videos\//i.test(url)) {
       return `<div class="video-frame"><video src="${escapeHtml(url)}" controls preload="metadata" playsinline></video></div>`;
     }
-    return `<a class="video-link-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span class="vl-icon">🎬</span><span class="vl-info"><strong>${escapeHtml(name || '视频链接')}</strong><small>${escapeHtml(url)}</small></span><span class="vl-go">↗</span></a>`;
+    return `<a class="video-link-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span class="vl-info"><strong>${escapeHtml(name || t('video_link'))}</strong><small>${escapeHtml(url)}</small></span><span class="vl-go">↗</span></a>`;
+  }
+
+  function parseRoute() {
+    const h = location.hash || '';
+    let m = h.match(/^#\/mod\/(.+)$/);
+    if (m) return { view: 'mod', id: decodeURIComponent(m[1]) };
+    m = h.match(/^#\/user\/(.+)$/);
+    if (m) return { view: 'user', id: decodeURIComponent(m[1]) };
+    return { view: 'home', anchor: h && h !== '#/' ? h.replace(/^#/, '') : '' };
+  }
+  let currentView = 'home';
+  function showPageView(view) {
+    const home = document.querySelector('.hero');
+    const homeSections = $('#homeSections');
+    if (home) home.hidden = view !== 'home';
+    if (homeSections) homeSections.hidden = view !== 'home';
+    $('#modPage').hidden = view !== 'mod';
+    $('#userPage').hidden = view !== 'user';
+  }
+  function goHome() {
+    const r = parseRoute();
+    if (r.view === 'home') {
+      currentView = 'home';
+      showPageView('home');
+      if (!r.anchor) window.scrollTo(0, homeScrollY || 0);
+      return;
+    }
+    if (location.hash === '#/') applyRoute();
+    else location.hash = '#/';
   }
   function openDetail(id) {
-    const m = mods.find(x => x.id === id);
-    if (!m) return;
+    if (!id) return;
+    closeAllModals();
+    const target = '#/mod/' + encodeURIComponent(id);
+    if (location.hash === target) applyRoute();
+    else location.hash = target;
+  }
+  function applyRoute() {
+    const r = parseRoute();
+    if (r.view === 'mod') {
+      if (currentView === 'home') homeScrollY = window.scrollY;
+      currentView = 'mod';
+      showPageView('mod');
+      renderModPage(r.id, false);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (r.view === 'user') {
+      if (currentView === 'home') homeScrollY = window.scrollY;
+      currentView = 'user';
+      viewingUserId = r.id;
+      showPageView('user');
+      renderUserProfile();
+      window.scrollTo(0, 0);
+      return;
+    }
+    const wasPage = currentView !== 'home';
+    currentView = 'home';
+    showPageView('home');
+    if (r.anchor) {
+      const el = document.getElementById(r.anchor);
+      if (el) el.scrollIntoView({ behavior: wasPage ? 'auto' : 'smooth', block: 'start' });
+    } else if (wasPage) {
+      window.scrollTo(0, homeScrollY || 0);
+    }
+  }
+
+  function commentsFor(modId) {
+    return comments.filter(c => c.modId === modId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  function commentHTML(c) {
+    const canDel = currentUser && (c.userId === currentUser.id || isAdmin());
+    return `<div class="comment-item" data-comment="${escapeHtml(c.id)}">
+      <img class="comment-avatar" src="${escapeHtml(c.userAvatar || defaultAvatar(c.userName))}" alt="">
+      <div class="comment-main">
+        <div class="comment-head">
+          <strong data-user="${escapeHtml(c.userId)}" role="button" tabindex="0">${escapeHtml(c.userName || t('anonymous'))}</strong>
+          <span>${escapeHtml(formatDate(c.createdAt))}</span>
+          ${canDel ? `<button type="button" class="comment-del" data-del-comment="${escapeHtml(c.id)}">${escapeHtml(t('comment_delete'))}</button>` : ''}
+        </div>
+        <div class="comment-body md-body">${renderMarkdown(c.body)}</div>
+      </div>
+    </div>`;
+  }
+  function commentsSectionHTML(m) {
+    const list = commentsFor(m.id);
+    const draft = commentModId === m.id ? commentDraft : '';
+    return `<div class="detail-section comments-section" id="commentsSection">
+      <h3>${escapeHtml(t('comments_title'))}（${list.length}）</h3>
+      <div class="comment-list">
+        ${list.length ? list.map(commentHTML).join('') : `<p class="comment-empty">${escapeHtml(t('comment_empty'))}</p>`}
+      </div>
+      <div class="comment-form">
+        <textarea id="commentInput" rows="3" maxlength="2000" placeholder="${escapeHtml(t('comment_ph'))}">${escapeHtml(draft)}</textarea>
+        <div class="comment-form-foot">
+          <span class="comment-hint">${escapeHtml(t('comment_md_hint'))}</span>
+          <button type="button" class="btn btn-primary btn-sm" data-comment-send="${escapeHtml(m.id)}">${escapeHtml(t('comment_send'))}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  function renderModPage(id, keepScroll = true) {
+    const box = $('#detailContent');
+    if (!box) return;
+    const m0 = mods.find(x => x.id === id);
+    const m = m0 && ((!m0.status || m0.status === 'approved') || (currentUser && (m0.authorId === currentUser.id || isAdmin()))) ? m0 : null;
+    if (!m) {
+      currentDetailId = null;
+      box.innerHTML = `<div class="page-missing"><h2>${escapeHtml(t('detail_not_found'))}</h2><p>${escapeHtml(t('detail_not_found_sub'))}</p><button type="button" class="btn btn-primary" data-back-home>${escapeHtml(t('page_back'))}</button></div>`;
+      return;
+    }
+    if (currentDetailId !== id) { commentDraft = ''; commentModId = id; }
     currentDetailId = id;
     const cat = getCat(m.category);
     const tags = (m.tags || []).map(t2 => `<span class="mod-tag">#${escapeHtml(t2)}</span>`).join('');
     const liked = isLiked(m);
     const images = (m.images || []).filter(Boolean);
     const videos = (m.videos || []).filter(Boolean).map(videoHTML).filter(Boolean);
-    $('#detailContent').innerHTML = `
+    const canEdit = currentUser && (m.authorId === currentUser.id || isAdmin());
+    const y = window.scrollY;
+    box.innerHTML = `
       <div class="detail-cover" style="--cover-bg:${cat.bg}">${coverHTML(m)}</div>
       <div class="detail-header">
         <div>
-          <h2>${escapeHtml(m.title)}</h2>
+          <h2>${escapeHtml(m.title)}${m.isRepost ? `<span class="repost-chip repost-chip-lg">${escapeHtml(t('repost_badge'))}</span>` : ''}</h2>
           <div class="detail-meta-line">
-            <span class="detail-badge" style="--cat-color:${cat.color}">${cat.icon} ${escapeHtml(catName(cat))}</span>
-            ${m.version ? `<span>🏷️ ${escapeHtml(m.version)}</span>` : ''}
-            <span>📅 ${formatDate(m.createdAt)}</span>
-            <span>⬇️ ${formatNum(m.downloads||0)}</span>
-            <span>❤️ ${formatNum(m.likes||0)}</span>
+            <span class="detail-badge" style="--cat-color:${cat.color}">${escapeHtml(catName(cat))}</span>
+            ${m.status === 'pending' ? `<span class="detail-status">${escapeHtml(t('status_pending'))}</span>` : ''}
+            ${m.status === 'rejected' ? `<span class="detail-status rejected">${escapeHtml(t('status_rejected'))}</span>` : ''}
+            ${m.version ? `<span>${escapeHtml(t('detail_version'))} ${escapeHtml(m.version)}</span>` : ''}
+            <span>${escapeHtml(t('detail_published'))} ${escapeHtml(formatDate(m.createdAt))}</span>
+            <span>${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)}</span>
+            <span>${escapeHtml(t('mod_stat_likes'))} ${formatNum(m.likes||0)}</span>
           </div>
         </div>
       </div>
+      ${m.isRepost ? `<div class="repost-note"><strong>${escapeHtml(t('repost_badge'))}</strong><span>${escapeHtml(t('repost_note'))}${m.repostSource ? ' · ' + escapeHtml(t('repost_source_label')) + escapeHtml(m.repostSource) : ''}</span></div>` : ''}
+      ${m.status === 'rejected' && m.rejectReason ? `<div class="reject-note"><strong>${escapeHtml(t('mod_rejected_msg'))}</strong><span>${escapeHtml(m.rejectReason)}</span></div>` : ''}
       <div class="detail-author-box" data-user="${m.authorId}" style="cursor:pointer" title="${escapeHtml(t('detail_author_tip'))}">
         <img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt="">
         <div><strong>${escapeHtml(m.authorName)}</strong><span>${escapeHtml(t('detail_author_tip'))}</span></div>
       </div>
-      <div class="detail-section"><h3>📝 ${escapeHtml(t('detail_desc'))}</h3><div class="detail-desc-text">${escapeHtml(m.desc).replace(/\n/g,'<br>')}</div></div>
-      ${tags ? `<div class="detail-section"><h3>🏷️ ${escapeHtml(t('detail_tags'))}</h3><div class="mod-tags">${tags}</div></div>` : ''}
-      ${images.length ? `<div class="detail-section"><h3>🖼️ ${escapeHtml(t('detail_images'))}</h3><div class="detail-gallery">${images.map(src => `<img src="${escapeHtml(src)}" alt="展示图" loading="lazy">`).join('')}</div></div>` : ''}
-      ${videos.length ? `<div class="detail-section"><h3>🎬 ${escapeHtml(t('detail_videos'))}（${videos.length}）</h3><div class="detail-video-grid">${videos.join('')}</div></div>` : ''}
-      <div class="detail-section"><h3>⬇️ ${escapeHtml(t('detail_files'))}</h3><div class="detail-downloads">${downloadButtonsHTML(m)}</div></div>
+      <div class="detail-section"><h3>${escapeHtml(t('detail_desc'))}</h3><div class="detail-desc-text md-body">${renderMarkdown(m.desc)}</div></div>
+      ${tags ? `<div class="detail-section"><h3>${escapeHtml(t('detail_tags'))}</h3><div class="mod-tags">${tags}</div></div>` : ''}
+      ${images.length ? `<div class="detail-section"><h3>${escapeHtml(t('detail_images'))}</h3><div class="detail-gallery">${images.map((src, i) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(t('detail_images'))} ${i + 1}" loading="lazy" data-gallery="${i}" tabindex="0" role="button">`).join('')}</div></div>` : ''}
+      ${videos.length ? `<div class="detail-section"><h3>${escapeHtml(t('detail_videos'))}（${videos.length}）</h3><div class="detail-video-grid">${videos.join('')}</div></div>` : ''}
+      <div class="detail-section"><h3>${escapeHtml(t('detail_files'))}</h3><div class="detail-downloads">${downloadButtonsHTML(m)}</div></div>
       <div class="detail-actions">
-        <button class="btn btn-outline ${liked ? 'liked' : ''}" data-like="${m.id}" style="${liked ? 'border-color:var(--red);color:var(--red)' : ''}">${liked ? '❤️ ' + escapeHtml(t('detail_liked')) : '🤍 ' + escapeHtml(t('detail_like'))}</button>
-        ${currentUser && m.authorId === currentUser.id ? `<button class="btn btn-ghost" data-edit="${m.id}">✏️ ${escapeHtml(t('detail_edit'))}</button><button class="btn btn-ghost" data-delete="${m.id}" style="color:var(--red)">🗑️ ${escapeHtml(t('detail_delete'))}</button>` : ''}
-      </div>`;
-    openModal('detailModal');
+        <button type="button" class="btn btn-outline ${liked ? 'liked' : ''}" data-like="${m.id}">${liked ? escapeHtml(t('detail_liked')) : escapeHtml(t('detail_like'))}</button>
+        ${canEdit ? `<button type="button" class="btn btn-ghost" data-edit="${m.id}">${escapeHtml(t('detail_edit'))}</button><button type="button" class="btn btn-ghost" data-delete="${m.id}" style="color:var(--red)">${escapeHtml(t('detail_delete'))}</button>` : ''}
+      </div>
+      ${commentsSectionHTML(m)}`;
+    if (keepScroll) window.scrollTo(0, y);
   }
+  function refreshCommentsSection() {
+    const m = mods.find(x => x.id === currentDetailId);
+    const sec = $('#commentsSection');
+    if (!m || !sec) return;
+    const y = window.scrollY;
+    const taOld = $('#commentInput');
+    const focused = !!(taOld && document.activeElement === taOld);
+    const selStart = focused ? taOld.selectionStart : 0;
+    const selEnd = focused ? taOld.selectionEnd : 0;
+    sec.outerHTML = commentsSectionHTML(m);
+    const ta = $('#commentInput');
+    if (ta && commentModId === m.id) ta.value = commentDraft;
+    if (focused && ta) {
+      ta.focus();
+      try { ta.setSelectionRange(selStart, selEnd); } catch (e) {}
+    }
+    window.scrollTo(0, y);
+  }
+  async function sendComment(modId) {
+    if (!requireLogin()) return;
+    const m = mods.find(x => x.id === modId);
+    if (!m) return;
+    const input = $('#commentInput');
+    const body = input ? input.value.trim() : '';
+    if (!body) return toast(t('comment_empty_tip'), true);
+    const c = { id: uid(), modId, userId: currentUser.id, userName: currentUser.name, userAvatar: currentUser.avatar || '', body, createdAt: Date.now() };
+    const btn = document.querySelector('[data-comment-send]');
+    if (btn) btn.disabled = true;
+    try { await dbInsert('mod_comments', commentToRow(c)); }
+    catch (err) {
+      if (btn) btn.disabled = false;
+      return toast(t('comment_fail') + '：' + (err.message || ''), true);
+    }
+    comments.push(c);
+    commentDraft = '';
+    if (input) input.value = '';
+    refreshCommentsSection();
+    toast(t('comment_posted'));
+    if (m.authorId !== currentUser.id) sendNotif(m.authorId, 'comment', m.title, '', currentUser.id, currentUser.name, currentUser.avatar, modId);
+  }
+  async function deleteComment(commentId) {
+    const c = comments.find(x => x.id === commentId);
+    if (!c || !currentUser) return;
+    if (!(c.userId === currentUser.id || isAdmin())) return;
+    if (!confirm(t('comment_confirm_del'))) return;
+    try { await dbDelete('mod_comments', c.id); } catch (e) { return toast(t('comment_fail'), true); }
+    comments = comments.filter(x => x.id !== commentId);
+    refreshCommentsSection();
+    toast(t('comment_deleted'));
+  }
+
+  function openLightbox(images, index) {
+    lightboxImages = (images || []).slice();
+    if (!lightboxImages.length) return;
+    lightboxIndex = Math.max(0, Math.min(index || 0, lightboxImages.length - 1));
+    renderLightbox();
+    $('#lightbox').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function renderLightbox() {
+    const src = lightboxImages[lightboxIndex];
+    if (!src) { closeLightbox(); return; }
+    $('#lightboxImg').src = src;
+    $('#lightboxCounter').textContent = lightboxImages.length > 1 ? (lightboxIndex + 1) + ' / ' + lightboxImages.length : '';
+    const single = lightboxImages.length <= 1;
+    $('#lightbox').querySelector('[data-lightbox-prev]').hidden = single;
+    $('#lightbox').querySelector('[data-lightbox-next]').hidden = single;
+  }
+  function stepLightbox(delta) {
+    if (lightboxImages.length <= 1) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxImages.length) % lightboxImages.length;
+    renderLightbox();
+  }
+  function closeLightbox() {
+    const lb = $('#lightbox');
+    if (!lb || lb.hidden) return;
+    lb.hidden = true;
+    $('#lightboxImg').src = '';
+    lightboxImages = [];
+    if ($$('.modal').every(m => m.hidden)) document.body.style.overflow = '';
+  }
+
+  function openCrop(file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return toast(t('crop_invalid'), true);
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        cropImg = img;
+        cropInit = false;
+        $('#cropImage').src = ev.target.result;
+        openModal('cropModal');
+        requestAnimationFrame(() => layoutCrop());
+      };
+      img.onerror = () => toast(t('crop_invalid'), true);
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => toast(t('crop_invalid'), true);
+    reader.readAsDataURL(file);
+  }
+  function layoutCrop(reset = false) {
+    if (!cropImg) return;
+    const stage = $('#cropStage');
+    const parentW = stage && stage.parentElement ? stage.parentElement.clientWidth : 560;
+    const maxW = Math.min(620, Math.max(240, parentW - 72));
+    const maxH = Math.min(420, Math.max(200, window.innerHeight * 0.5));
+    const ratio = cropImg.naturalWidth / cropImg.naturalHeight;
+    let w = maxW, h = w / ratio;
+    if (h > maxH) { h = maxH; w = h * ratio; }
+    w = Math.round(w); h = Math.round(h);
+    const old = { w: cropView.w || w, h: cropView.h || h };
+    cropView = { w, h };
+    const imgEl = $('#cropImage');
+    imgEl.style.width = w + 'px';
+    imgEl.style.height = h + 'px';
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+    if (!cropInit || reset) {
+      let bw = w * 0.86, bh = bw / 2;
+      if (bh > h * 0.9) { bh = h * 0.9; bw = bh * 2; }
+      cropBox = { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh };
+      cropInit = true;
+    } else {
+      const fx = w / old.w, fy = h / old.h;
+      cropBox = { x: cropBox.x * fx, y: cropBox.y * fy, w: cropBox.w * fx, h: cropBox.h * fy };
+    }
+    updateCropBox();
+  }
+  function updateCropBox() {
+    const box = $('#cropBox');
+    if (!box) return;
+    box.style.left = cropBox.x + 'px';
+    box.style.top = cropBox.y + 'px';
+    box.style.width = cropBox.w + 'px';
+    box.style.height = cropBox.h + 'px';
+    const el = $('#cropSize');
+    if (el) el.textContent = t('crop_ratio');
+  }
+  function applyCrop() {
+    if (!cropImg || !cropView.w) return;
+    const sx = cropBox.x * (cropImg.naturalWidth / cropView.w);
+    const sy = cropBox.y * (cropImg.naturalHeight / cropView.h);
+    const sw = cropBox.w * (cropImg.naturalWidth / cropView.w);
+    const sh = cropBox.h * (cropImg.naturalHeight / cropView.h);
+    const outW = Math.max(160, Math.min(1280, Math.round(sw)));
+    const outH = Math.max(80, Math.round(outW * (sh / sw)));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW; canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#15182e';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(cropImg, sx, sy, sw, sh, 0, 0, outW, outH);
+    const data = canvas.toDataURL('image/jpeg', 0.88);
+    pendingCover = data;
+    $('#pubCoverPreview').src = data;
+    $('#pubCoverPreview').classList.add('has-cover');
+    $('#pubCover').value = '';
+    cropImg = null;
+    closeModal('cropModal');
+  }
+
   async function toggleLike(id) {
     if (!requireLogin()) return;
     const m = mods.find(x => x.id === id);
@@ -972,7 +1527,7 @@
     try { await dbUpdate('mods', id, { liked_by: likedBy, likes }); }
     catch (e) { toast('操作失败，请重试', true); return; }
     m.likedBy = likedBy; m.likes = likes;
-    renderAll(); openDetail(id);
+    renderAll();
   }
   async function countDownload(id) {
     const m = mods.find(x => x.id === id);
@@ -981,11 +1536,13 @@
     try { await dbUpdate('mods', id, { downloads: d }); m.downloads = d; renderAll(); } catch (e) {}
   }
 
-  
   function openUserProfile(userId) {
     const u = getUser(userId);
-    if (!u) return toast('用户不存在', true);
-    viewingUserId = userId; renderUserProfile(); openModal('userModal');
+    if (!u) return toast(t('user_not_found'), true);
+    closeAllModals();
+    const target = '#/user/' + encodeURIComponent(userId);
+    if (location.hash === target) applyRoute();
+    else location.hash = target;
   }
 
   
@@ -1009,7 +1566,7 @@
       return a.name.localeCompare(b.name, uiLang);
     });
     if (!list.length) {
-      box.innerHTML = `<div class="find-player-empty">🔍 ${escapeHtml(t('find_player_empty'))}</div>`;
+      box.innerHTML = `<div class="find-player-empty">${escapeHtml(t('find_player_empty'))}</div>`;
       return;
     }
     box.innerHTML = list.map(u => {
@@ -1023,44 +1580,50 @@
     }).join('');
   }
   function renderUserProfile() {
+    const box = $('#userContent');
+    if (!box) return;
     const u = getUser(viewingUserId);
-    if (!u) return;
-    const theirMods = mods.filter(m => m.authorId === u.id).sort((a,b) => b.createdAt - a.createdAt);
+    if (!u) {
+      box.innerHTML = `<div class="page-missing"><h2>${escapeHtml(t('user_not_found'))}</h2><p>${escapeHtml(t('detail_not_found_sub'))}</p></div>`;
+      return;
+    }
+    const adminView = isAdmin();
+    const selfView = !!(currentUser && currentUser.id === u.id);
+    const theirMods = mods.filter(m => m.authorId === u.id && ((!m.status || m.status === 'approved') || selfView || adminView)).sort((a,b) => b.createdAt - a.createdAt);
     const followers = users.filter(x => (x.following || []).includes(u.id)).length;
     const followingCount = (u.following || []).length;
     const self = currentUser && u.id === currentUser.id;
     const btn = self
-      ? `<button class="btn btn-ghost" disabled>这是你自己</button>`
-      : `<button class="btn ${isFollowing(u.id) ? 'btn-outline' : 'btn-primary'}" data-follow="${u.id}">${isFollowing(u.id) ? '✓ 已关注' : '＋ 关注'}</button>`;
+      ? `<button class="btn btn-ghost" disabled>${escapeHtml(t('user_self'))}</button>`
+      : `<div class="user-actions"><button class="btn ${isFollowing(u.id) ? 'btn-outline' : 'btn-primary'}" data-follow="${u.id}">${isFollowing(u.id) ? escapeHtml(t('user_following')) : escapeHtml(t('user_follow'))}</button><button class="btn btn-outline" data-dm="${u.id}">${escapeHtml(t('dm_start'))}</button></div>`;
     const country = u.country ? t('country_' + u.country.toLowerCase()) || u.country : '';
-    $('#userContent').innerHTML = `
+    box.innerHTML = `
       <div class="profile-header">
         <img class="profile-avatar" src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="头像">
         <div class="profile-info">
           <h2>${escapeHtml(u.name)}</h2>
-          <p>📍 ${escapeHtml(u.region || t('profile_region'))} ${country ? '· ' + escapeHtml(country) : ''} · ${escapeHtml(u.status || t('profile_status'))}</p>
+          <p>${escapeHtml(u.region || t('profile_region'))}${country ? ' · ' + escapeHtml(country) : ''} · ${escapeHtml(u.status || t('profile_status'))}</p>
         </div>
       </div>
       <div class="user-stats-line">
         <span><strong>${theirMods.length}</strong> ${escapeHtml(t('stat_mods'))}</span>
-        <span><strong>${followers}</strong> 粉丝</span>
-        <span><strong>${followingCount}</strong> 关注中</span>
+        <span><strong>${followers}</strong> ${escapeHtml(t('find_player_followers'))}</span>
+        <span><strong>${followingCount}</strong> ${escapeHtml(t('user_following_count'))}</span>
       </div>
-      <div style="text-align:center;margin:18px 0">${btn}</div>
+      <div class="user-action-row">${btn}</div>
       ${linksHTML(u)}
-      <h3 class="profile-subtitle">📦 TA ${escapeHtml(t('profile_my_mods'))}（${theirMods.length}）</h3>
+      <h3 class="profile-subtitle">${escapeHtml(t('profile_user_mods'))}（${theirMods.length}）</h3>
       <div class="profile-mod-list">
         ${theirMods.length ? theirMods.map(m => {
           const cat = getCat(m.category);
           return `<div class="profile-mod-item" data-user-mod="${m.id}" style="cursor:pointer">
-            ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-emoji">${cat.icon}</div>`}
-            <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))} · ${formatDate(m.createdAt)}</span></div>
+            ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-cover" style="background:${cat.bg}"><span>${escapeHtml(catName(cat))}</span></div>`}
+            <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))} · ${escapeHtml(formatDate(m.createdAt))}</span></div>
           </div>`;
-        }).join('') : '<p style="color:var(--muted);text-align:center;padding:16px">TA 还没有发布模组</p>'}
+        }).join('') : `<p class="user-empty-mods">${escapeHtml(t('user_no_mods'))}</p>`}
       </div>`;
   }
 
-  
   function renderDraftLinks() {
     const box = $('#profileLinksList');
     if (!box) return;
@@ -1068,19 +1631,19 @@
       <div class="plink-row" data-link-row="${i}">
         <input class="plink-label" type="text" value="${escapeHtml(lk.label || '')}" placeholder="${escapeHtml(t('profile_link_label'))}" data-link-label="${i}">
         <input class="plink-url" type="url" value="${escapeHtml(lk.url || '')}" placeholder="${escapeHtml(t('profile_link_url'))}" data-link-url="${i}">
-        <button type="button" class="icon-btn plink-del" data-link-del="${i}" title="删除">✕</button>
+        <button type="button" class="icon-btn plink-del" data-link-del="${i}" title="删除">×</button>
       </div>`).join('');
   }
   function linksHTML(user) {
     const links = (user.links || []).filter(l => l && l.url);
     if (!links.length) return '';
     return `<div class="profile-links">
-      <h3 class="profile-subtitle">🔗 ${escapeHtml(t('profile_links'))}</h3>
+      <h3 class="profile-subtitle">${escapeHtml(t('profile_links'))}</h3>
       <div class="profile-links-list">
         ${links.map(l => {
           let url = String(l.url).trim();
           if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-          return `<a class="profile-link-chip" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || url)}</a>`;
+          return `<a class="profile-link-chip" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label || url)}</a>`;
         }).join('')}
       </div>
     </div>`;
@@ -1096,8 +1659,8 @@
     const listHTML = myMods.length ? myMods.map(m => {
       const cat = getCat(m.category);
       return `<div class="profile-mod-item">
-        ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-emoji">${cat.icon}</div>`}
-        <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))} · ⬇ ${formatNum(m.downloads||0)} · ${formatDate(m.createdAt)}</span></div>
+        ${m.cover ? `<img src="${escapeHtml(m.cover)}" alt="">` : `<div class="pi-cover" style="background:${cat.bg}"><span>${escapeHtml(catName(cat))}</span></div>`}
+        <div class="pi-main"><strong>${escapeHtml(m.title)}</strong><span>${escapeHtml(catName(cat))} · ${escapeHtml(t('mod_stat_downloads'))} ${formatNum(m.downloads||0)} · ${escapeHtml(formatDate(m.createdAt))}</span></div>
         <button class="icon-btn" data-profile-detail="${m.id}">查看</button>
         <button class="icon-btn" data-profile-edit="${m.id}">编辑</button>
         <button class="icon-btn" data-profile-delete="${m.id}">删除</button>
@@ -1115,10 +1678,10 @@
           <input id="profileAvatarInput" type="file" accept="image/*" hidden>
         </div>
         <div class="form-group"><label for="profileNameInput">${escapeHtml(t('label_name'))}</label><input id="profileNameInput" type="text" value="${escapeHtml(currentUser.name)}" maxlength="24"></div>
-        <div class="form-group"><label for="profileRegionInput">📍 ${escapeHtml(t('profile_region'))}</label><input id="profileRegionInput" type="text" value="${escapeHtml(currentUser.region || '')}" placeholder="例如：广东" maxlength="30"></div>
-        <div class="form-group"><label for="profileStatusInput">💬 ${escapeHtml(t('profile_status'))}</label><input id="profileStatusInput" type="text" value="${escapeHtml(currentUser.status || '')}" placeholder="想说点什么？" maxlength="60"></div>
+        <div class="form-group"><label for="profileRegionInput">${escapeHtml(t('profile_region'))}</label><input id="profileRegionInput" type="text" value="${escapeHtml(currentUser.region || '')}" placeholder="例如：广东" maxlength="30"></div>
+        <div class="form-group"><label for="profileStatusInput">${escapeHtml(t('profile_status'))}</label><input id="profileStatusInput" type="text" value="${escapeHtml(currentUser.status || '')}" placeholder="想说点什么？" maxlength="60"></div>
         <div class="form-group">
-          <label>🔗 ${escapeHtml(t('profile_links'))}</label>
+          <label>${escapeHtml(t('profile_links'))}</label>
           <small class="field-hint">${escapeHtml(t('profile_links_hint'))}</small>
           <div id="profileLinksList" class="plink-list"></div>
           <button type="button" class="btn btn-outline btn-sm" id="profileLinkAdd">${escapeHtml(t('profile_link_add'))}</button>
@@ -1132,18 +1695,18 @@
     $('#profileContent').innerHTML = `
       <div class="profile-header">
         <img class="profile-avatar" src="${escapeHtml(currentUser.avatar)}" alt="头像">
-        <div class="profile-info"><h2>${escapeHtml(currentUser.name)}</h2><p>📧 ${escapeHtml(currentUser.email)} · 加入于 ${joinDate}</p></div>
-        <button class="btn btn-outline" data-profile-edit-mode style="margin-left:auto">✏️ ${escapeHtml(t('profile_edit'))}</button>
+        <div class="profile-info"><h2>${escapeHtml(currentUser.name)}</h2><p>${escapeHtml(currentUser.email)} · ${joinDate}</p></div>
+        <button class="btn btn-outline" data-profile-edit-mode style="margin-left:auto">${escapeHtml(t('profile_edit'))}</button>
       </div>
       <div class="user-stats-line">
         <span><strong>${myMods.length}</strong> ${escapeHtml(t('stat_mods'))}</span>
-        <span><strong>${followers}</strong> 粉丝</span>
-        <span><strong>${(currentUser.following||[]).length}</strong> 关注中</span>
-        <span>💬 ${escapeHtml(currentUser.status || t('profile_status'))}</span>
+        <span><strong>${followers}</strong> ${escapeHtml(t('find_player_followers'))}</span>
+        <span><strong>${(currentUser.following||[]).length}</strong> ${escapeHtml(t('user_following_count'))}</span>
+        <span>${escapeHtml(currentUser.status || t('profile_status'))}</span>
       </div>
       ${formHTML}
       ${linksHTML(currentUser)}
-      <h3 class="profile-subtitle">📦 ${escapeHtml(t('profile_my_mods'))}（${myMods.length}）</h3>
+      <h3 class="profile-subtitle">${escapeHtml(t('profile_my_mods'))}（${myMods.length}）</h3>
       <div class="profile-mod-list">${listHTML}</div>`;
     if (editMode) {
       draftLinks = (currentUser.links || []).map(l => ({ label: l.label || '', url: l.url || '' }));
@@ -1173,7 +1736,7 @@
     currentUser.name = name; currentUser.region = region; currentUser.status = status; currentUser.avatar = avatar; currentUser.links = links;
     mods.forEach(m => { if (m.authorId === currentUser.id) { m.authorName = name; m.authorAvatar = avatar; } });
     notifications.forEach(n => { if (n.fromUserId === currentUser.id) { n.fromName = name; n.fromAvatar = avatar; } });
-    rememberAccount(currentUser); profileAvatar = null; renderAll(); renderProfile(false); toast(t('profile_save') + ' ✓');
+    rememberAccount(currentUser); profileAvatar = null; renderAll(); renderProfile(false); toast(t('profile_save'));
   }
 
   
@@ -1204,7 +1767,7 @@
     uiLang = language; applyI18n(); renderAll();
     if (currentDetailId) openDetail(currentDetailId);
     closeModal('settingsModal');
-    toast(t('settings_save') + ' ✓');
+    toast(t('settings_save'));
   }
 
   
@@ -1214,7 +1777,7 @@
     $('#notifPanel').hidden = true;
     $('#langList').innerHTML = Object.keys(window.I18N).map(k => {
       const d = window.I18N[k];
-      return `<button class="lang-item ${k === currentLang() ? 'active' : ''}" data-lang="${k}"><span class="li-flag">${d.flag}</span><span class="li-name">${escapeHtml(d.langName)}</span>${k === currentLang() ? '<span class="li-check">✓</span>' : ''}</button>`;
+      return `<button class="lang-item ${k === currentLang() ? 'active' : ''}" data-lang="${k}"><span class="li-name">${escapeHtml(d.langName)}</span></button>`;
     }).join('');
     p.hidden = false;
   }
@@ -1225,9 +1788,8 @@
       try { await dbUpdate('users', currentUser.id, { language: code }); currentUser.language = code; } catch (e) {}
     }
     applyI18n(); renderAll();
-    if (currentDetailId && !$('#detailModal').hidden) openDetail(currentDetailId);
     $('#langPanel').hidden = true;
-    toast('🌐 ' + window.I18N[code].langName);
+    toast(window.I18N[code].langName);
   }
 
   
@@ -1303,11 +1865,609 @@
     if (!fresh.passwordHash || fresh.passwordHash !== hash) {
       return showError('#switchVerifyError', '密码错误，无法切换账号');
     }
-    currentUser = fresh; saveSession(); rememberAccount(fresh);
+    currentUser = fresh; dmPeerId = null; saveSession(); rememberAccount(fresh);
     uiLang = fresh.language || 'zh-CN'; applyI18n();
     pendingSwitchUserId = null;
     closeAllModals(); renderAll();
     toast('已切换到：' + fresh.name);
+  }
+
+  async function sendNotif(toUserId, type, title, reason, fromUserId, fromName, fromAvatar, modId) {
+    const row = notifToRow({
+      id: uid(), toUserId, fromUserId: fromUserId || '', fromName: fromName || '系统',
+      fromAvatar: fromAvatar || '', modId: modId || '', modTitle: title || '',
+      read: false, createdAt: Date.now(), type, reason: reason || '',
+    });
+    try { await dbInsert('notifications', row); notifications.unshift(rowToNotif(row)); } catch (e) {}
+  }
+
+  function openAdmin() {
+    if (!isAdmin()) return toast('无权限访问', true);
+    adminTab = 'regusers';
+    renderAdmin();
+    openModal('adminModal');
+  }
+  function renderAdmin() {
+    $$('.admin-tab').forEach(b => b.classList.toggle('active', b.dataset.admintab === adminTab));
+    const box = $('#adminPanel');
+    if (adminTab === 'regusers') renderAdminUsers(box);
+    else if (adminTab === 'mods') renderAdminMods(box);
+    else renderAdminSwitch(box);
+  }
+  function renderAdminUsers(box) {
+    const pending = users.filter(u => u.approved === false && !u.isOfficial);
+    if (!pending.length) { box.innerHTML = `<div class="admin-empty">${escapeHtml(t('admin_no_pending_users'))}</div>`; return; }
+    box.innerHTML = pending.map(u => `
+      <div class="admin-row">
+        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+        <div class="ar-main"><strong>${escapeHtml(u.name)}</strong><span>${escapeHtml(u.email)} · ${formatDate(u.createdAt)}</span></div>
+        <div class="ar-actions">
+          <button class="btn btn-primary btn-sm" data-approve-user="${escapeHtml(u.id)}">${escapeHtml(t('audit_approve'))}</button>
+          <button class="btn btn-ghost btn-sm" data-reject-user="${escapeHtml(u.id)}" style="color:var(--red)">${escapeHtml(t('audit_reject'))}</button>
+        </div>
+      </div>`).join('');
+  }
+  function renderAdminMods(box) {
+    const pending = mods.filter(m => m.status === 'pending');
+    if (!pending.length) { box.innerHTML = `<div class="admin-empty">${escapeHtml(t('admin_no_pending_mods'))}</div>`; return; }
+    box.innerHTML = pending.map(m => `
+      <div class="admin-row" style="align-items:flex-start">
+        <div class="ar-main">
+          <strong>${escapeHtml(m.title)}</strong>
+          <span>${escapeHtml(m.authorName)} · ${escapeHtml(catName(getCat(m.category)))} · ${formatDate(m.createdAt)}</span>
+          <span style="display:block;margin-top:4px;color:var(--muted)">${escapeHtml(plainDesc(m.desc).slice(0,120))}</span>
+        </div>
+        <div class="ar-actions">
+          <button class="btn btn-outline btn-sm" data-review-mod="${escapeHtml(m.id)}">${escapeHtml(t('audit_edit'))}</button>
+          <button class="btn btn-primary btn-sm" data-approve-mod="${escapeHtml(m.id)}">${escapeHtml(t('audit_approve'))}</button>
+          <button class="btn btn-ghost btn-sm" data-reject-mod="${escapeHtml(m.id)}" style="color:var(--red)">${escapeHtml(t('audit_reject'))}</button>
+        </div>
+      </div>`).join('');
+  }
+  function renderAdminSwitch(box) {
+    const list = users.filter(u => !u.isOfficial).sort((a,b) => a.name.localeCompare(b.name, uiLang));
+    box.innerHTML = `<div class="switch-security-note" style="margin-bottom:12px">管理员可直接切换到任意玩家账号（无需密码），请勿滥用。</div>` +
+      `<div class="switch-list">` + list.map(u => `
+        <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-admin-switch="${escapeHtml(u.id)}">
+          <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+          <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(maskEmail(u.email))}</small></span>
+          ${currentUser && u.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
+        </button>`).join('') + `</div>`;
+  }
+  async function approveUser(userId) {
+    const u = getUser(userId);
+    if (!u) return;
+    try { await dbUpdate('users', userId, { approved: true }); }
+    catch (e) { return toast('操作失败：' + e.message, true); }
+    u.approved = true;
+    await sendNotif(userId, 'reg_approved', t('reg_approved_msg'), '', currentUser.id, currentUser.name, currentUser.avatar, '');
+    renderAdmin(); toast('已通过 ' + u.name + ' 的注册申请');
+  }
+  async function rejectUser(userId) {
+    const u = getUser(userId);
+    if (!u) return;
+    const reason = prompt('请输入拒绝理由（可留空）：', '') || '';
+    try {
+      await Promise.all([
+        dbDeleteWhere('mods', 'author_id', userId),
+        dbDeleteWhere('notifications', 'to_user_id', userId),
+        dbDelete('users', userId),
+      ]);
+    } catch (e) { return toast('操作失败：' + e.message, true); }
+    mods = mods.filter(m => m.authorId !== userId);
+    users = users.filter(x => x.id !== userId);
+    forgetAccount(userId);
+    renderAdmin(); renderAll(); toast('已拒绝并删除 ' + u.name + ' 的账号');
+  }
+  async function approveMod(modId) {
+    const m = mods.find(x => x.id === modId);
+    if (!m) return;
+    const reviewedAt = Date.now();
+    try { await dbUpdate('mods', modId, { status: 'approved', reject_reason: '', reviewed_at: reviewedAt }); }
+    catch (e) { return toast('操作失败：' + e.message, true); }
+    m.status = 'approved'; m.rejectReason = ''; m.reviewedAt = reviewedAt;
+    await sendNotif(m.authorId, 'mod_approved', t('mod_approved_msg'), '', currentUser.id, currentUser.name, currentUser.avatar, m.id);
+    await pushNotificationsForFollowers(m);
+    renderAdmin(); renderAll(); toast('模组已通过审核：' + m.title);
+  }
+  async function rejectMod(modId) {
+    const m = mods.find(x => x.id === modId);
+    if (!m) return;
+    const reason = prompt('请输入审核失败理由（会通知作者）：', '');
+    if (reason === null) return;
+    const reviewedAt = Date.now();
+    try { await dbUpdate('mods', modId, { status: 'rejected', reject_reason: reason.trim(), reviewed_at: reviewedAt }); }
+    catch (e) { return toast('操作失败：' + e.message, true); }
+    m.status = 'rejected'; m.rejectReason = reason.trim(); m.reviewedAt = reviewedAt;
+    await sendNotif(m.authorId, 'mod_rejected', t('mod_rejected_msg'), reason.trim(), currentUser.id, currentUser.name, currentUser.avatar, m.id);
+    renderAdmin(); renderAll(); toast('模组已拒绝：' + m.title);
+  }
+  function reviewModEdit(modId) {
+    const m = mods.find(x => x.id === modId);
+    if (!m) return;
+    closeModal('adminModal');
+    setTimeout(() => openPublish(m), 60);
+  }
+  function adminSwitchTo(userId) {
+    const u = getUser(userId);
+    if (!u) return;
+    currentUser = u; dmPeerId = null; saveSession(); rememberAccount(u);
+    uiLang = u.language || 'zh-CN'; applyI18n();
+    closeAllModals(); renderAll();
+    toast('管理员已切换到：' + u.name);
+  }
+
+  function unreadDmCount() {
+    if (!currentUser) return 0;
+    return messages.filter(m => m.receiverId === currentUser.id && !m.read).length;
+  }
+  function renderDmBadge() {
+    const b = $('#dmUnreadBadge');
+    if (!b) return;
+    const n = unreadDmCount();
+    b.hidden = n === 0;
+    b.textContent = n > 99 ? '99+' : String(n);
+  }
+  function dmThread(aId, bId) {
+    return messages.filter(m => (m.senderId === aId && m.receiverId === bId) || (m.senderId === bId && m.receiverId === aId))
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }
+  function isMutualFollow(aId, bId) {
+    const a = getUser(aId), b = getUser(bId);
+    return !!(a && b && (a.following || []).includes(bId) && (b.following || []).includes(aId));
+  }
+  function dmCanSend(fromId, toId) {
+    if (isMutualFollow(fromId, toId)) return true;
+    const th = dmThread(fromId, toId);
+    if (!th.length) return true;
+    return th[th.length - 1].senderId !== fromId;
+  }
+  function dmPeerInfo(peerId) {
+    const u = getUser(peerId);
+    if (u) return u;
+    const last = messages.filter(m => m.senderId === peerId || m.receiverId === peerId).sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (last) {
+      return last.senderId === peerId
+        ? { id: peerId, name: last.senderName, avatar: last.senderAvatar }
+        : { id: peerId, name: last.receiverName, avatar: last.receiverAvatar };
+    }
+    return { id: peerId, name: peerId, avatar: '' };
+  }
+  function dmConversations() {
+    if (!currentUser) return [];
+    const map = new Map();
+    messages.forEach(m => {
+      if (m.senderId !== currentUser.id && m.receiverId !== currentUser.id) return;
+      const peer = m.senderId === currentUser.id ? m.receiverId : m.senderId;
+      const cur = map.get(peer);
+      if (!cur || m.createdAt > cur.lastAt) map.set(peer, { peerId: peer, lastAt: m.createdAt, lastBody: m.body, lastSender: m.senderId });
+    });
+    return Array.from(map.values()).map(x => {
+      const p = dmPeerInfo(x.peerId);
+      const unread = messages.filter(m => m.senderId === x.peerId && m.receiverId === currentUser.id && !m.read).length;
+      return { ...x, name: p.name || '', avatar: p.avatar || '', unread };
+    }).sort((a, b) => b.lastAt - a.lastAt);
+  }
+  async function markDmRead(peerId) {
+    if (!currentUser || !peerId) return;
+    const unread = messages.filter(m => m.senderId === peerId && m.receiverId === currentUser.id && !m.read);
+    if (!unread.length) return;
+    unread.forEach(m => m.read = true);
+    renderDmBadge();
+    try { await Promise.all(unread.map(m => dbUpdate('direct_messages', m.id, { is_read: true }))); } catch (e) {}
+  }
+  function renderDmSide() {
+    const box = $('#dmConvs');
+    if (!box || !currentUser) return;
+    const q = dmSearchQuery.trim().toLowerCase();
+    if (q) {
+      const list = users.filter(u => !u.isOfficial && u.id !== currentUser.id && `${u.name} ${u.region || ''}`.toLowerCase().includes(q)).slice(0, 30);
+      if (!list.length) { box.innerHTML = `<div class="dm-empty" style="min-height:120px"><p>${escapeHtml(t('dm_no_results'))}</p></div>`; return; }
+      box.innerHTML = list.map(u => `<button class="dm-conv ${u.id === dmPeerId ? 'active' : ''}" data-dm-peer="${escapeHtml(u.id)}" type="button">
+        <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+        <span class="dm-conv-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(t('dm_start'))}</small></span>
+      </button>`).join('');
+      return;
+    }
+    const convs = dmConversations();
+    if (!convs.length) {
+      box.innerHTML = `<div class="dm-empty" style="min-height:140px"><p>${escapeHtml(t('dm_empty'))}</p><small>${escapeHtml(t('dm_empty_sub'))}</small></div>`;
+      return;
+    }
+    box.innerHTML = convs.map(c => `<button class="dm-conv ${c.peerId === dmPeerId ? 'active' : ''}" data-dm-peer="${escapeHtml(c.peerId)}" type="button">
+      <img src="${escapeHtml(c.avatar || defaultAvatar(c.name))}" alt="">
+      <span class="dm-conv-info"><strong>${escapeHtml(c.name)}</strong><small>${escapeHtml((c.lastSender === currentUser.id ? currentUser.name + ': ' : '') + c.lastBody)}</small></span>
+      <span class="dm-conv-time">${formatDate(c.lastAt)}</span>
+      ${c.unread ? `<span class="dm-unread">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
+    </button>`).join('');
+  }
+  function renderDmChat() {
+    const head = $('#dmChatHead'), box = $('#dmMessages'), note = $('#dmLimitNote'), form = $('#dmForm'), input = $('#dmInput');
+    if (!head || !box || !note || !form || !input) return;
+    if (!currentUser || !dmPeerId) {
+      head.innerHTML = '';
+      box.innerHTML = `<div class="dm-empty"><p>${escapeHtml(t('dm_select'))}</p></div>`;
+      note.hidden = true; form.hidden = true; return;
+    }
+    const p = dmPeerInfo(dmPeerId);
+    const mutual = isMutualFollow(currentUser.id, dmPeerId);
+    head.innerHTML = `<img src="${escapeHtml(p.avatar || defaultAvatar(p.name))}" alt="">
+      <div class="dm-chat-head-info"><strong>${escapeHtml(p.name || '')}</strong>
+        <span class="dm-follow-tag ${mutual ? 'mutual' : ''}">${escapeHtml(mutual ? t('dm_mutual') : t('dm_not_mutual'))}</span>
+      </div>`;
+    const th = dmThread(currentUser.id, dmPeerId);
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = th.length ? th.map(m => {
+      const mine = m.senderId === currentUser.id;
+      return `<div class="dm-msg ${mine ? 'mine' : ''}"><div class="dm-bubble">${escapeHtml(m.body)}</div><span class="dm-msg-time">${formatDate(m.createdAt)}</span></div>`;
+    }).join('') : `<div class="dm-empty"><p>${escapeHtml(t('dm_empty_sub'))}</p></div>`;
+    form.hidden = false;
+    const can = dmCanSend(currentUser.id, dmPeerId);
+    const last = th[th.length - 1];
+    if (mutual) note.hidden = true;
+    else if (!th.length) { note.hidden = false; note.textContent = t('dm_first_limit'); }
+    else if (last && last.senderId === currentUser.id) { note.hidden = false; note.textContent = t('dm_limit'); }
+    else { note.hidden = false; note.textContent = t('dm_not_mutual'); }
+    input.disabled = !can;
+    const btn = form.querySelector('button[type=submit]');
+    if (btn) btn.disabled = !can;
+    if (nearBottom || th.length <= 1) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+  }
+  function openMessages(peerId = null) {
+    if (!requireLogin()) return;
+    closeAllModals();
+    if (peerId) dmPeerId = peerId;
+    if (dmPeerId === currentUser.id) dmPeerId = null;
+    if (!dmPeerId) { const c = dmConversations()[0]; if (c) dmPeerId = c.peerId; }
+    dmSearchQuery = '';
+    const si = $('#dmSearch'); if (si) si.value = '';
+    openModal('dmModal');
+    if (dmPeerId) markDmRead(dmPeerId);
+    renderDmSide();
+    renderDmChat();
+  }
+  async function sendDirectMessage(e) {
+    if (e) e.preventDefault();
+    if (!currentUser || !dmPeerId) return;
+    const input = $('#dmInput');
+    const body = input.value.trim();
+    if (!body) return;
+    if (!dmCanSend(currentUser.id, dmPeerId)) { toast(t('dm_limit'), true); return; }
+    const peer = getUser(dmPeerId) || dmPeerInfo(dmPeerId);
+    const msg = {
+      id: uid(), senderId: currentUser.id, senderName: currentUser.name, senderAvatar: currentUser.avatar || '',
+      receiverId: dmPeerId, receiverName: peer.name || '', receiverAvatar: peer.avatar || '',
+      body, read: false, createdAt: Date.now(),
+    };
+    input.disabled = true;
+    try { await dbInsert('direct_messages', messageToRow(msg)); }
+    catch (err) { input.disabled = false; return toast('发送失败：请先在 Supabase 执行 supabase-upgrade-v6.sql（' + err.message + '）', true, 4600); }
+    messages.push(msg);
+    input.value = '';
+    input.disabled = false;
+    await sendNotif(dmPeerId, 'dm', t('notif_dm'), '', currentUser.id, currentUser.name, currentUser.avatar, '');
+    renderDmSide();
+    renderDmChat();
+    const box = $('#dmMessages');
+    requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+  }
+
+  function markLiveSnapshot() {
+    knownModIds = new Set(mods.map(m => m.id));
+    knownNotifIds = new Set(notifications.map(n => n.id));
+    knownMsgIds = new Set(messages.map(m => m.id));
+  }
+  function startLiveSync() {
+    if (syncTimer) return;
+    markLiveSnapshot();
+    syncTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !offline) liveSync();
+    }, 6000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !offline) liveSync();
+    });
+  }
+  async function liveSync() {
+    if (syncing || offline) return;
+    syncing = true;
+    try {
+      const sigMods = () => mods.map(m => [m.id, m.likes || 0, m.downloads || 0, m.status || '', m.updatedAt || 0, m.title, m.cover || '', m.isRepost ? 1 : 0, m.repostSource || ''].join(':')).join('|');
+      const sigUsers = () => users.map(u => [u.id, u.name, u.avatar || '', (u.following || []).length, u.approved ? 1 : 0].join(':')).join('|');
+      const sigNotifs = () => notifications.map(n => n.id + (n.read ? '1' : '0')).join('|');
+      const sigForum = () => forumTopics.map(x => [x.id, x.views, x.replyCount, x.pinned ? 1 : 0, x.locked ? 1 : 0].join(':')).join('|') + '|' + forumPosts.map(p => p.id).join(',');
+      const sigMsgs = () => messages.map(m => m.id + (m.read ? '1' : '0')).join('|');
+      const sigComments = () => comments.map(c => [c.id, c.modId, c.body, c.userId].join(':')).join('|');
+      const prevMods = sigMods(), prevUsers = sigUsers(), prevNotifs = sigNotifs(), prevForum = sigForum(), prevMsgSig = sigMsgs(), prevCommentSig = sigComments();
+      const [uRows, mRows, nRows, tRows, pRows, msgRows, cRows] = await Promise.all([
+        dbFetchAll('users').catch(() => null),
+        dbFetchAll('mods').catch(() => null),
+        dbFetchAll('notifications').catch(() => null),
+        dbFetchAll('forum_topics').catch(() => null),
+        dbFetchAll('forum_posts').catch(() => null),
+        dbFetchAll('direct_messages').catch(() => null),
+        dbFetchAll('mod_comments').catch(() => null),
+      ]);
+      if (!uRows || !mRows || !nRows) return;
+      users = uRows.map(rowToUser);
+      mods = mRows.map(rowToMod);
+      notifications = nRows.map(rowToNotif);
+      if (tRows) forumTopics = tRows.map(rowToTopic);
+      if (pRows) forumPosts = pRows.map(rowToPost);
+      if (msgRows) messages = msgRows.map(rowToMessage);
+      if (cRows) comments = cRows.map(rowToComment);
+      const freshMods = mods.filter(m => !knownModIds.has(m.id) && m.status === 'approved' && (!currentUser || m.authorId !== currentUser.id));
+      const freshNotifs = notifications.filter(n => !knownNotifIds.has(n.id) && currentUser && n.toUserId === currentUser.id);
+      const freshMsgs = messages.filter(m => !knownMsgIds.has(m.id) && currentUser && m.receiverId === currentUser.id);
+      markLiveSnapshot();
+      if (currentUser) {
+        const fresh = users.find(u => u.id === currentUser.id);
+        if (!fresh || fresh.approved === false) { currentUser = null; saveSession(); closeAllModals(); if (currentView !== 'home') goHome(); }
+        else currentUser = fresh;
+      }
+      const nextMods = sigMods(), nextUsers = sigUsers(), nextNotifs = sigNotifs(), nextForum = sigForum(), nextMsgSig = sigMsgs(), nextCommentSig = sigComments();
+      if (prevMods !== nextMods || prevUsers !== nextUsers) { renderCategories(); renderMods(); }
+      renderUserArea(); renderBell(); renderDmBadge();
+      if (prevNotifs !== nextNotifs) { if (!$('#notifPanel').hidden) renderNotifPanel(); }
+      if (prevForum !== nextForum) {
+        renderForum();
+        if (!$('#forumTopicModal').hidden) {
+          const bodyEl = $('#forumReplyBody');
+          const draft = bodyEl ? bodyEl.value : '';
+          const focusId = document.activeElement && document.activeElement.id;
+          renderForumTopic();
+          const bodyEl2 = $('#forumReplyBody');
+          if (bodyEl2 && draft) bodyEl2.value = draft;
+          if (focusId && $('#' + focusId)) $('#' + focusId).focus();
+        }
+      }
+      const r = parseRoute();
+      if (r.view === 'mod' && currentView === 'mod') {
+        const exists = mods.find(m => m.id === r.id);
+        if (!exists && currentDetailId === r.id) {
+          currentDetailId = null;
+          goHome();
+        } else if (exists && (prevMods !== nextMods || prevUsers !== nextUsers)) {
+          renderModPage(r.id, true);
+        } else if (exists && prevCommentSig !== nextCommentSig) {
+          refreshCommentsSection();
+        }
+      }
+      if (r.view === 'user' && currentView === 'user' && (prevUsers !== nextUsers || prevMods !== nextMods)) {
+        viewingUserId = r.id;
+        renderUserProfile();
+      }
+      if (!$('#adminModal').hidden && !$('#adminPanel').contains(document.activeElement)) renderAdmin();
+      if ((prevMsgSig !== nextMsgSig || prevUsers !== nextUsers) && !$('#dmModal').hidden) {
+        const inp = $('#dmInput');
+        const draft = inp && !inp.disabled ? inp.value : '';
+        if (dmPeerId) markDmRead(dmPeerId);
+        renderDmSide();
+        renderDmChat();
+        const inp2 = $('#dmInput');
+        if (inp2 && draft && !inp2.disabled) inp2.value = draft;
+      }
+      if (freshMods.length) toast(t('live_new_mod') + freshMods[0].title, false, 3400);
+      if (freshMsgs.length) toast(t('live_new_msg') + freshMsgs[0].senderName, false, 3400);
+      else if (freshNotifs.length) {
+        if (freshNotifs[0].type === 'mod_approved' || freshNotifs[0].type === 'mod_rejected' || freshNotifs[0].type === 'comment') {
+          if (freshNotifs[0].type === 'comment') toast(t('notif_comment'), false, 3400);
+          else toast(t(freshNotifs[0].type === 'mod_approved' ? 'mod_approved_msg' : 'mod_rejected_msg'), false, 3400);
+        }
+      }
+    } catch (e) {
+    } finally { syncing = false; }
+  }
+
+  const FORUM_CATS = { general:'forum_cat_general', help:'forum_cat_help', share:'forum_cat_share', showcase:'forum_cat_showcase' };
+  function forumCatName(c) { return t(FORUM_CATS[c] || 'forum_cat_general'); }
+  function getFilteredTopics() {
+    const q = forumSearch.trim().toLowerCase();
+    let list = forumTopics.slice();
+    if (q) list = list.filter(x => `${x.title} ${x.authorName}`.toLowerCase().includes(q));
+    list.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return (b.lastReplyAt || b.createdAt) - (a.lastReplyAt || a.createdAt);
+    });
+    return list;
+  }
+  function renderForum() {
+    const box = $('#forumList');
+    if (!box) return;
+    const list = getFilteredTopics();
+    if (!list.length) {
+      box.innerHTML = '';
+      $('#forumEmpty').hidden = false;
+      return;
+    }
+    $('#forumEmpty').hidden = true;
+    box.innerHTML = list.map(x => `
+      <div class="forum-item" data-topic="${escapeHtml(x.id)}">
+        <span class="fi-cat" data-c="${escapeHtml(x.category)}">${escapeHtml(forumCatName(x.category))}</span>
+        <div class="fi-main">
+          <h3>${x.pinned ? `<span class="forum-flag">${escapeHtml(t('forum_pinned'))}</span>` : ''}${x.locked ? `<span class="forum-flag locked">${escapeHtml(t('forum_locked'))}</span>` : ''}${escapeHtml(x.title)}${x.flair ? `<span class="flair" data-f="${escapeHtml(x.flair)}">${escapeHtml(t('forum_flair_' + x.flair) || x.flair)}</span>` : ''}</h3>
+          <p>${escapeHtml(t('forum_by'))} ${escapeHtml(x.authorName)} · ${escapeHtml(formatDate(x.createdAt))}</p>
+        </div>
+        <div class="fi-meta">
+          <span>${escapeHtml(t('forum_replies'))} <strong>${x.replyCount}</strong></span>
+          <span>${escapeHtml(t('forum_views'))} ${x.views}</span>
+        </div>
+      </div>`).join('');
+  }
+  function openForumTopic(id) {
+    if (!requireLogin()) return;
+    const topic = forumTopics.find(x => x.id === id);
+    if (!topic) return;
+    currentTopicId = id;
+    topic.views = (topic.views || 0) + 1;
+    dbUpdate('forum_topics', id, { views: topic.views }).catch(() => {});
+    renderForumTopic();
+    openModal('forumTopicModal');
+  }
+  function renderForumTopic() {
+    const topic = forumTopics.find(x => x.id === currentTopicId);
+    if (!topic) return;
+    const posts = forumPosts.filter(p => p.topicId === topic.id).sort((a,b) => a.createdAt - b.createdAt);
+    const admin = isAdmin();
+    const modTools = admin ? `
+      <button class="btn btn-ghost btn-sm" data-admin-topic="pin">${escapeHtml(topic.pinned ? t('forum_mod_unpin') : t('forum_mod_pin'))}</button>
+      <button class="btn btn-ghost btn-sm" data-admin-topic="lock">${escapeHtml(topic.locked ? t('forum_mod_unlock') : t('forum_mod_lock'))}</button>
+      <button class="btn btn-ghost btn-sm" data-admin-topic="delete" style="color:var(--red)">${escapeHtml(t('forum_mod_delete'))}</button>` : '';
+    const imgsHTML = (arr) => (arr || []).map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy">`).join('');
+    $('#forumTopicContent').innerHTML = `
+      <div class="forum-topic-head">
+        <h2>${topic.pinned ? `<span class="forum-flag">${escapeHtml(t('forum_pinned'))}</span>` : ''}${escapeHtml(topic.title)}</h2>
+        <div class="fth-meta">
+          <span>${escapeHtml(forumCatName(topic.category))}</span>
+          <span>${escapeHtml(t('forum_by'))} ${escapeHtml(topic.authorName)}</span>
+          <span>${escapeHtml(formatDate(topic.createdAt))}</span>
+          <span>${escapeHtml(t('forum_views'))} ${topic.views}</span>
+          <span>${escapeHtml(t('forum_replies'))} ${topic.replyCount}</span>
+          ${topic.flair ? `<span class="flair" data-f="${escapeHtml(topic.flair)}">${escapeHtml(t('forum_flair_' + topic.flair) || topic.flair)}</span>` : ''}
+        </div>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${modTools}</div>
+      </div>
+      <div class="forum-post-list">
+        ${posts.map(p => `
+          <div class="forum-post">
+            <img class="fp-avatar" src="${escapeHtml(p.authorAvatar || defaultAvatar(p.authorName))}" alt="">
+            <div class="fp-body">
+              <div class="fp-head"><strong>${escapeHtml(p.authorName)}</strong><span>${escapeHtml(formatDate(p.createdAt))}</span></div>
+              <div class="fp-text">${escapeHtml(p.body)}${imgsHTML(p.images)}</div>
+              <div class="fp-actions">
+                ${!topic.locked ? `<button data-quote-post="${escapeHtml(p.id)}">引用回复</button>` : ''}
+                ${(currentUser && (p.authorId === currentUser.id || admin)) ? `<button data-del-post="${escapeHtml(p.id)}" style="color:var(--red)">删除</button>` : ''}
+              </div>
+            </div>
+          </div>`).join('')}
+      </div>
+      ${topic.locked ? `<div class="admin-empty">${escapeHtml(t('forum_locked_tip'))}</div>` : `
+      <div class="forum-reply-form">
+        <textarea id="forumReplyBody" rows="5" placeholder="${escapeHtml(t('forum_reply_ph'))}"></textarea>
+        <div class="add-row" style="margin-bottom:10px">
+          <button type="button" id="forumReplyAttachBtn" class="btn btn-ghost btn-sm">＋ ${escapeHtml(t('forum_add_attach'))}</button>
+          <input id="forumReplyAttachInput" type="file" accept="image/*" multiple hidden>
+        </div>
+        <div id="forumReplyAttachList" class="image-list"></div>
+        <button class="btn btn-primary" data-send-reply>${escapeHtml(t('forum_reply'))}</button>
+      </div>`}`;
+  }
+  function openForumNew() {
+    if (!requireLogin()) return;
+    forumAttach = [];
+    $('#forumNewForm').reset();
+    $('#forumNewError').hidden = true;
+    $('#forumAttachList').innerHTML = '';
+    openModal('forumNewModal');
+  }
+  async function handleForumNew(e) {
+    e.preventDefault();
+    if (!currentUser) return;
+    const category = $('#forumCategory').value;
+    const flair = $('#forumFlair').value;
+    const title = $('#forumTitle').value.trim();
+    const body = $('#forumBody').value.trim();
+    $('#forumNewError').hidden = true;
+    if (!title) return showError('#forumNewError', t('forum_title_label'));
+    if (!body) return showError('#forumNewError', t('forum_body'));
+    const now = Date.now();
+    const topic = {
+      id: uid(), category, flair, title, authorId: currentUser.id, authorName: currentUser.name,
+      authorAvatar: currentUser.avatar, pinned: false, locked: false, views: 0, replyCount: 0,
+      lastReplyAt: now, createdAt: now,
+    };
+    const post = {
+      id: uid(), topicId: topic.id, authorId: currentUser.id, authorName: currentUser.name,
+      authorAvatar: currentUser.avatar, body, images: forumAttach.slice(), createdAt: now,
+    };
+    try {
+      await dbInsert('forum_topics', topicToRow(topic));
+      await dbInsert('forum_posts', postToRow(post));
+    } catch (err) { return showError('#forumNewError', err.message + ' · ' + t('forum_new_fail_hint')); }
+    forumTopics.unshift(topic); forumPosts.push(post);
+    forumAttach = [];
+    $('#forumNewForm').reset(); $('#forumAttachList').innerHTML = '';
+    closeModal('forumNewModal'); renderForum();
+    toast(t('forum_publish'));
+  }
+  async function handleForumReply() {
+    if (!currentUser) return;
+    const topic = forumTopics.find(x => x.id === currentTopicId);
+    if (!topic || topic.locked) return;
+    const bodyEl = $('#forumReplyBody');
+    const body = bodyEl ? bodyEl.value.trim() : '';
+    if (!body) return toast(t('forum_reply_empty'), true);
+    const now = Date.now();
+    const post = {
+      id: uid(), topicId: topic.id, authorId: currentUser.id, authorName: currentUser.name,
+      authorAvatar: currentUser.avatar, body, images: (window._replyAttach || []).slice(), createdAt: now,
+    };
+    try {
+      await dbInsert('forum_posts', postToRow(post));
+      await dbUpdate('forum_topics', topic.id, { reply_count: topic.replyCount + 1, last_reply_at: now });
+    } catch (err) { return toast(t('forum_reply_fail') + '：' + err.message, true); }
+    forumPosts.push(post);
+    topic.replyCount += 1; topic.lastReplyAt = now;
+    window._replyAttach = [];
+    renderForumTopic(); renderForum(); toast(t('forum_reply'));
+  }
+  async function handleForumAttach(files, targetList) {
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) continue;
+      const url = await uploadFile('forum-images/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_'), file);
+      if (url) { forumAttach.push(url); }
+      else {
+        const reader = new FileReader();
+        await new Promise(res => { reader.onload = ev => { forumAttach.push(ev.target.result); res(); }; reader.readAsDataURL(file); });
+      }
+      if (targetList) targetList.innerHTML = forumAttach.map(s => `<div class="image-thumb"><img src="${escapeHtml(s)}" alt=""></div>`).join('');
+    }
+  }
+  async function handleReplyAttach(files) {
+    window._replyAttach = [];
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) continue;
+      const url = await uploadFile('forum-images/' + uid() + '-' + file.name.replace(/[^\w.\-]/g, '_'), file);
+      if (url) window._replyAttach.push(url);
+      else {
+        const reader = new FileReader();
+        await new Promise(res => { reader.onload = ev => { window._replyAttach.push(ev.target.result); res(); }; reader.readAsDataURL(file); });
+      }
+    }
+    const box = $('#forumReplyAttachList');
+    if (box) box.innerHTML = (window._replyAttach || []).map(s => `<div class="image-thumb"><img src="${escapeHtml(s)}" alt=""></div>`).join('');
+  }
+  async function adminTopicAction(action) {
+    const topic = forumTopics.find(x => x.id === currentTopicId);
+    if (!topic || !isAdmin()) return;
+    if (action === 'delete') {
+      if (!confirm('确定删除帖子「' + topic.title + '」及其所有回复吗？')) return;
+      try {
+        await dbDeleteWhere('forum_posts', 'topic_id', topic.id);
+        await dbDelete('forum_topics', topic.id);
+      } catch (e) { return toast('删除失败：' + e.message, true); }
+      forumPosts = forumPosts.filter(p => p.topicId !== topic.id);
+      forumTopics = forumTopics.filter(x => x.id !== topic.id);
+      closeModal('forumTopicModal'); renderForum(); toast('已删除帖子');
+      return;
+    }
+    const patch = action === 'pin' ? { pinned: !topic.pinned } : { locked: !topic.locked };
+    try { await dbUpdate('forum_topics', topic.id, patch); }
+    catch (e) { return toast('操作失败：' + e.message, true); }
+    if (action === 'pin') topic.pinned = !topic.pinned;
+    else topic.locked = !topic.locked;
+    renderForumTopic(); renderForum();
+  }
+  async function deleteForumPost(postId) {
+    const post = forumPosts.find(p => p.id === postId);
+    if (!post) return;
+    if (!(currentUser && (post.authorId === currentUser.id || isAdmin()))) return;
+    if (!confirm('确定删除这条回复吗？')) return;
+    try { await dbDelete('forum_posts', postId); }
+    catch (e) { return toast('删除失败：' + e.message, true); }
+    forumPosts = forumPosts.filter(p => p.id !== postId);
+    const topic = forumTopics.find(x => x.id === post.topicId);
+    if (topic) { topic.replyCount = Math.max(0, topic.replyCount - 1); }
+    renderForumTopic(); renderForum();
   }
 
   
@@ -1318,7 +2478,12 @@
     $('#heroPublishBtn').onclick = () => openPublish();
     $('#emptyPublishBtn').onclick = () => openPublish();
 
-    $$('[data-close]').forEach(el => el.onclick = () => el.closest('.modal') && closeModal(el.closest('.modal').id));
+    $$('[data-close]').forEach(el => el.onclick = () => {
+      const m = el.closest('.modal');
+      if (!m) return;
+      if (m.id === 'cropModal') cropImg = null;
+      closeModal(m.id);
+    });
     $$('.auth-tab, .form-switch button[data-tab]').forEach(el => el.onclick = () => switchAuthTab(el.dataset.tab));
     $('#loginForm').onsubmit = handleLogin;
     $('#registerForm').onsubmit = handleRegister;
@@ -1339,9 +2504,19 @@
       if (action === 'profile') { openProfile(); renderProfile(true); }
       if (action === 'settings') openSettings();
       if (action === 'mymods') openProfile();
+      if (action === 'messages') { $('#langPanel').hidden = true; const p = $('#notifPanel'); p.hidden = false; renderNotifPanel(); }
+      if (action === 'dm') openMessages();
       if (action === 'switch') openSwitchAccount();
+      if (action === 'admin') openAdmin();
       if (action === 'logout') handleLogout();
       if (action === 'delete') handleDeleteAccount();
+    });
+
+    $$('.nav-links a[data-action]').forEach(a => a.onclick = e => {
+      const act = a.dataset.action;
+      if (act === 'luaapi') { e.preventDefault(); closeAllModals(); openModal('luaApiModal'); }
+      if (act === 'wiki') { e.preventDefault(); closeAllModals(); openModal('wikiModal'); }
+      if (act === 'forum') { forumSearch = ''; $('#forumSearch').value = ''; renderForum(); }
     });
 
     $('#langBtn').onclick = e => { e.stopPropagation(); $('#notifPanel').hidden = true; toggleLangPanel(); };
@@ -1362,13 +2537,24 @@
     $('#notifList').onclick = e => {
       const item = e.target.closest('[data-notif]');
       if (!item) return;
+      const n = notifications.find(x => x.id === item.dataset.notif);
       markNotifRead(item.dataset.notif);
       $('#notifPanel').hidden = true;
-      openDetail(item.dataset.mod);
+      if (n && n.type === 'dm') { openMessages(n.fromUserId); return; }
+      if (item.dataset.mod) openDetail(item.dataset.mod);
     };
 
-    $('#searchInput').oninput = e => { searchQuery = e.target.value; renderMods(); };
-    $('#sortSelect').onchange = e => { sortBy = e.target.value; renderMods(); };
+    $('#searchInput').oninput = e => { searchQuery = e.target.value; currentPage = 1; renderMods(); };
+    $('#sortSelect').onchange = e => { sortBy = e.target.value; currentPage = 1; renderMods(); };
+    if ($('#pagination')) $('#pagination').onclick = e => {
+      const btn = e.target.closest('[data-page]');
+      if (!btn || btn.disabled) return;
+      const page = parseInt(btn.dataset.page, 10);
+      if (!page || page === currentPage) return;
+      currentPage = page;
+      renderMods();
+      $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     if ($('#findPlayerBtn')) {
       $('#findPlayerBtn').onclick = openFindPlayer;
       $('#findPlayerInput').oninput = e => renderFindPlayer(e.target.value);
@@ -1386,12 +2572,12 @@
     }
     $('#categoryTabs').onclick = e => {
       const tab = e.target.closest('[data-cat]'); if (!tab) return;
-      activeCategory = tab.dataset.cat; renderCategories(); renderMods();
+      activeCategory = tab.dataset.cat; currentPage = 1; renderCategories(); renderMods();
       $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     $('#categoryCards').onclick = e => {
       const card = e.target.closest('[data-cat]'); if (!card) return;
-      activeCategory = card.dataset.cat; renderCategories(); renderMods();
+      activeCategory = card.dataset.cat; currentPage = 1; renderCategories(); renderMods();
       $('#explore').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     $('#modGrid').onclick = e => {
@@ -1427,28 +2613,98 @@
       };
     }
     $('#pubCoverFile').onchange = e => {
-      resizeImage(e.target.files[0], 480, data => {
-        pendingCover = data;
-        if (data) { $('#pubCoverPreview').src = data; $('#pubCoverPreview').classList.add('has-cover'); }
-      });
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) openCrop(f);
     };
     $('#pubCover').oninput = e => { if (e.target.value.trim()) { pendingCover = null; $('#pubCoverPreview').src = e.target.value; $('#pubCoverPreview').classList.add('has-cover'); } };
+    $('#pubRepost').onchange = syncRepostUI;
+    $('#cropApply').onclick = applyCrop;
+    $('#cropCancel').onclick = () => { cropImg = null; closeModal('cropModal'); };
+    const cropBoxEl = $('#cropBox');
+    if (cropBoxEl) {
+      let cropDrag = null;
+      cropBoxEl.addEventListener('pointerdown', e => {
+        if (!cropImg) return;
+        e.preventDefault();
+        const isHandle = !!e.target.closest('[data-crop-handle]');
+        cropDrag = { mode: isHandle ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, orig: { x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h } };
+        try { cropBoxEl.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+      cropBoxEl.addEventListener('pointermove', e => {
+        if (!cropDrag || !cropView.w) return;
+        const dx = e.clientX - cropDrag.sx, dy = e.clientY - cropDrag.sy;
+        const vw = cropView.w, vh = cropView.h;
+        if (cropDrag.mode === 'move') {
+          cropBox.x = Math.min(Math.max(0, cropDrag.orig.x + dx), vw - cropBox.w);
+          cropBox.y = Math.min(Math.max(0, cropDrag.orig.y + dy), vh - cropBox.h);
+        } else {
+          let nw = Math.max(60, Math.max(cropDrag.orig.w + dx, (cropDrag.orig.h + dy) * 2));
+          nw = Math.min(nw, vw - cropDrag.orig.x);
+          let nh = nw / 2;
+          if (cropDrag.orig.y + nh > vh) { nh = vh - cropDrag.orig.y; nw = nh * 2; }
+          cropBox.x = cropDrag.orig.x;
+          cropBox.y = cropDrag.orig.y;
+          cropBox.w = nw;
+          cropBox.h = nh;
+        }
+        updateCropBox();
+      });
+      const endDrag = e => { cropDrag = null; try { cropBoxEl.releasePointerCapture(e.pointerId); } catch (err) {} };
+      cropBoxEl.addEventListener('pointerup', endDrag);
+      cropBoxEl.addEventListener('pointercancel', () => { cropDrag = null; });
+    }
 
-    $('#detailContent').onclick = e => {
+    const detailBox = $('#detailContent');
+    detailBox.onclick = e => {
       const authorBox = e.target.closest('[data-user]');
       if (authorBox) { openUserProfile(authorBox.dataset.user); return; }
+      const gimg = e.target.closest('[data-gallery]');
+      if (gimg) {
+        const m = mods.find(x => x.id === currentDetailId);
+        if (m) openLightbox((m.images || []).filter(Boolean), +gimg.dataset.gallery || 0);
+        return;
+      }
       const like = e.target.closest('[data-like]');
       const edit = e.target.closest('[data-edit]');
       const del = e.target.closest('[data-delete]');
       const dl = e.target.closest('[data-download]');
+      const send = e.target.closest('[data-comment-send]');
+      const cdel = e.target.closest('[data-del-comment]');
       if (like) toggleLike(like.dataset.like);
-      if (edit) { const m = mods.find(x => x.id === edit.dataset.edit); openPublish(m); }
+      if (edit) { const m = mods.find(x => x.id === edit.dataset.edit); if (m) openPublish(m); }
       if (del) deleteMod(del.dataset.delete);
-      if (dl) countDownload(dl.dataset.download);
+      if (send) sendComment(send.dataset.commentSend);
+      if (cdel) deleteComment(cdel.dataset.delComment);
+      if (dl) {
+        countDownload(dl.dataset.download);
+        if (dl.dataset.direct) { e.preventDefault(); directDownload(dl.getAttribute('href'), dl.dataset.direct); }
+      }
+    };
+    detailBox.oninput = e => {
+      if (e.target && e.target.id === 'commentInput') { commentDraft = e.target.value; commentModId = currentDetailId; }
+    };
+    detailBox.onkeydown = e => {
+      if (e.key === 'Enter') {
+        const gimg = e.target.closest('[data-gallery]');
+        if (gimg) {
+          const m = mods.find(x => x.id === currentDetailId);
+          if (m) openLightbox((m.images || []).filter(Boolean), +gimg.dataset.gallery || 0);
+          return;
+        }
+        const usr = e.target.closest('strong[data-user]');
+        if (usr) { openUserProfile(usr.dataset.user); return; }
+      }
+      if (e.target && e.target.id === 'commentInput' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (currentDetailId) sendComment(currentDetailId);
+      }
     };
     $('#userContent').onclick = e => {
       const follow = e.target.closest('[data-follow]');
       if (follow) return toggleFollow(follow.dataset.follow);
+      const dm = e.target.closest('[data-dm]');
+      if (dm) { goHome(); openMessages(dm.dataset.dm); return; }
       const mod = e.target.closest('[data-user-mod]');
       if (mod) openDetail(mod.dataset.userMod);
     };
@@ -1490,7 +2746,73 @@
       const urlEl = e.target.closest('[data-link-url]');
       if (urlEl) { draftLinks[+urlEl.dataset.linkUrl].url = urlEl.value; return; }
     };
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeAllModals(); $('#userDropdown').hidden = true; } });
+
+    $$('.admin-tab').forEach(b => b.onclick = () => { adminTab = b.dataset.admintab; renderAdmin(); });
+    $('#adminPanel').onclick = e => {
+      const au = e.target.closest('[data-approve-user]'); if (au) return approveUser(au.dataset.approveUser);
+      const ru = e.target.closest('[data-reject-user]'); if (ru) return rejectUser(ru.dataset.rejectUser);
+      const am = e.target.closest('[data-approve-mod]'); if (am) return approveMod(am.dataset.approveMod);
+      const rm = e.target.closest('[data-reject-mod]'); if (rm) return rejectMod(rm.dataset.rejectMod);
+      const em = e.target.closest('[data-review-mod]'); if (em) return reviewModEdit(em.dataset.reviewMod);
+      const sw = e.target.closest('[data-admin-switch]'); if (sw) return adminSwitchTo(sw.dataset.adminSwitch);
+    };
+
+    $('#dmSearch').oninput = e => { dmSearchQuery = e.target.value; renderDmSide(); };
+    $('#dmConvs').onclick = e => {
+      const item = e.target.closest('[data-dm-peer]');
+      if (!item) return;
+      dmPeerId = item.dataset.dmPeer;
+      dmSearchQuery = '';
+      const si = $('#dmSearch'); if (si) si.value = '';
+      markDmRead(dmPeerId);
+      renderDmSide();
+      renderDmChat();
+    };
+    $('#dmForm').onsubmit = sendDirectMessage;
+    $('#dmInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendDirectMessage(); }
+    });
+
+    $('#forumSearch').oninput = e => { forumSearch = e.target.value; renderForum(); };
+    $('#forumNewBtn').onclick = openForumNew;
+    $('#forumNewForm').onsubmit = handleForumNew;
+    $('#forumAddAttachBtn').onclick = () => $('#forumAttachInput').click();
+    $('#forumAttachInput').onchange = e => { handleForumAttach(e.target.files, $('#forumAttachList')); e.target.value = ''; };
+    $('#forumList').onclick = e => { const item = e.target.closest('[data-topic]'); if (item) openForumTopic(item.dataset.topic); };
+    $('#forumTopicContent').onclick = e => {
+      const pub = e.target.closest('[data-admin-topic]'); if (pub) return adminTopicAction(pub.dataset.adminTopic);
+      const qp = e.target.closest('[data-quote-post]');
+      if (qp) { const p = forumPosts.find(x => x.id === qp.dataset.quotePost); const el = $('#forumReplyBody'); if (el && p) { el.value = '@' + p.authorName + '：' + el.value; el.focus(); } return; }
+      const dp = e.target.closest('[data-del-post]'); if (dp) return deleteForumPost(dp.dataset.delPost);
+      if (e.target.closest('[data-send-reply]')) return handleForumReply();
+    };
+    $('#forumTopicContent').onchange = e => {
+      if (e.target.id === 'forumReplyAttachInput') { handleReplyAttach(e.target.files); e.target.value = ''; }
+    };
+    document.addEventListener('click', e => {
+      if (e.target.id === 'forumReplyAttachBtn') $('#forumReplyAttachInput').click();
+    });
+    document.addEventListener('click', e => {
+      if (e.target.closest('[data-back-home]')) { e.preventDefault(); goHome(); return; }
+      if (e.target.closest('[data-lightbox-close]')) { closeLightbox(); return; }
+      if (e.target.closest('[data-lightbox-prev]')) { stepLightbox(-1); return; }
+      if (e.target.closest('[data-lightbox-next]')) { stepLightbox(1); return; }
+      if (e.target.id === 'lightbox') { closeLightbox(); }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (!$('#lightbox').hidden) { closeLightbox(); return; }
+        if (!$('#cropModal').hidden) { cropImg = null; closeModal('cropModal'); return; }
+        closeAllModals(); $('#userDropdown').hidden = true;
+        return;
+      }
+      if (!$('#lightbox').hidden) {
+        if (e.key === 'ArrowLeft') stepLightbox(-1);
+        if (e.key === 'ArrowRight') stepLightbox(1);
+      }
+    });
+    window.addEventListener('hashchange', applyRoute);
+    window.addEventListener('resize', () => { if (!$('#cropModal').hidden) layoutCrop(); });
   }
 
   
@@ -1503,8 +2825,10 @@
     catch (e) { console.error('数据加载异常', e); offline = true; }
     applyI18n();
     loading = false;
+    applyRoute();
     renderAll();
     if (offline) toast('无法连接数据库，请检查网络后刷新', true);
+    else startLiveSync();
   }
   init();
 })();
