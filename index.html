@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SM64 Co-op DX 模组分享社区 — 发布和发现 Lua、Romhack、Game、CS、动作集等模组。支持 13 种语言。">
+  <title>SM64 Co-op DX · 模组社区</title>
+  <link rel="stylesheet" href="assets/css/style.css?v=25">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23ffd84d'/><text x='50' y='70' font-size='60' text-anchor='middle' font-family='Arial' font-weight='bold' fill='%23181b33'>M</text></svg>">
+</head>
+<body>
+
+  
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#explore" aria-label="返回首页">
+        <span class="brand-mark">M</span>
+        <span class="brand-name">SM64 <b>Co-op DX</b> <em>Mods</em></span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#install" data-i18n="nav_game">Game</a>
+        <a href="#" data-action="wiki" data-i18n="nav_wiki">Wiki</a>
+        <a href="#explore" class="active" data-i18n="nav_mod">Mod</a>
+        <a href="#" data-action="luaapi" data-i18n="nav_luaapi">Lua API</a>
+        <a href="#forum" data-action="forum" data-i18n="nav_forum">论坛</a>
+        <a href="#about" data-i18n="nav_about">关于</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="langBtn" class="lang-btn" title="语言 / Language"><span id="langBtnLabel">中文</span></button>
+        <button id="bellBtn" class="bell-btn" hidden aria-label="通知">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="bellBadge" class="bell-badge" hidden>0</span>
+        </button>
+        <div class="search-box header-search">
+          <span class="search-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <input id="searchInput" type="search" data-i18n-ph="search" placeholder="搜索模组..." autocomplete="off">
+        </div>
+        <button id="publishBtn" class="btn btn-primary btn-sm">
+          <span>＋</span> <span data-i18n="publish">发布模组</span>
+        </button>
+        <div id="authArea" class="auth-area">
+          <button id="loginBtn" class="btn btn-ghost btn-sm" data-i18n="login">登录</button>
+          <button id="registerBtn" class="btn btn-outline btn-sm" data-i18n="register">注册</button>
+        </div>
+        <div id="userArea" class="user-area" hidden>
+          <button id="userMenuBtn" class="user-chip">
+            <img id="userAvatarSmall" alt="头像">
+            <span id="userNameSmall"></span>
+            <span class="caret">▾</span>
+          </button>
+          <div id="userDropdown" class="dropdown" hidden>
+            <button data-action="profile" data-i18n="menu_profile">编辑个人资料</button>
+            <button data-action="settings" data-i18n="menu_settings">设置</button>
+            <button data-action="mymods" data-i18n="menu_mymods">发布的模组</button>
+            <button data-action="messages" data-i18n="menu_messages">消息</button>
+            <button data-action="dm" id="dmMenuBtn"><span data-i18n="menu_dm">私信</span><span id="dmUnreadBadge" class="dm-unread-badge" hidden>0</span></button>
+            <button data-action="switch" data-i18n="menu_switch">切换账号</button>
+            <button data-action="admin" id="adminMenuBtn" data-i18n="menu_admin" hidden>管理后台</button>
+            <button data-action="logout" data-i18n="menu_logout">退出登录</button>
+            <button data-action="delete" class="danger" data-i18n="menu_delete">注销账号</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  
+  <div id="langPanel" class="lang-panel" hidden>
+    <div class="lang-panel-head"><strong>Language / 语言</strong></div>
+    <div id="langList" class="lang-list"></div>
+  </div>
+
+  
+  <div id="notifPanel" class="notif-panel" hidden>
+    <div class="notif-head">
+      <strong data-i18n="notif_title">通知</strong>
+      <button id="notifClear" data-i18n="notif_clear">全部已读</button>
+    </div>
+    <div id="notifList" class="notif-list"></div>
+  </div>
+
+  
+  <section class="hero">
+    <div class="container hero-inner">
+      <div class="hero-content">
+        <div class="hero-badge" data-i18n="hero_badge">Super Mario 64 Co-op DX 社区</div>
+        <h1><span data-i18n="hero_t1">发现 &amp; 分享</span><br><span class="gradient-text" data-i18n="hero_t2">超赞的模组</span></h1>
+        <p data-i18n="hero_desc">为 SM64 Co-op DX 打造的模组分享平台。Lua 脚本、Romhack、Game 模组、CS 模组、动作集——找到你的下一款心头好。</p>
+        <div class="hero-cta">
+          <a href="#explore" class="btn btn-primary btn-lg"><span data-i18n="hero_start">开始探索</span></a>
+          <button id="heroPublishBtn" class="btn btn-ghost-light btn-lg" data-i18n="hero_publish">发布我的模组</button>
+        </div>
+        <div class="hero-stats">
+          <div><strong id="statMods">0</strong><span data-i18n="stat_mods">个模组</span></div>
+          <div><strong id="statUsers">0</strong><span data-i18n="stat_players">位玩家</span></div>
+          <div><strong id="statCats">12</strong><span data-i18n="stat_categories">大分类</span></div>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="floating-card card-1">Lua</div>
+        <div class="floating-card card-2">Romhack</div>
+        <div class="floating-card card-3">CS</div>
+        <div class="hero-orb"></div>
+      </div>
+    </div>
+  </section>
+
+  
+  <main>
+   <div id="homeSections">
+    <section id="install" class="section install-section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="install_title">如何安装 sm64coopdx</h2>
+            <p class="section-subtitle" data-i18n="install_sub">选择适合你设备的版本，下载安装后即可游玩联机模组</p>
+          </div>
+        </div>
+        <div class="install-grid">
+          <a class="install-card" href="https://github.com/ManIsCat2/sm64coopdx/releases" target="_blank" rel="noopener noreferrer">
+            <span class="install-tag" data-i18n="install_original">原版</span>
+            <h3 data-i18n="install_android">原版 Android 版</h3>
+            <p>ManIsCat2 / sm64coopdx</p>
+            <span class="install-btn"><span data-i18n="install_download">前往下载</span></span>
+          </a>
+          <a class="install-card" href="https://github.com/coop-deluxe/sm64coopdx/releases" target="_blank" rel="noopener noreferrer">
+            <span class="install-tag" data-i18n="install_original">原版</span>
+            <h3 data-i18n="install_pc">原版 PC 版</h3>
+            <p>coop-deluxe / sm64coopdx</p>
+            <span class="install-btn"><span data-i18n="install_download">前往下载</span></span>
+          </a>
+          <a class="install-card install-card-cn" href="https://github.com/Shangshanruo666/sm64coopdx-pack/releases" target="_blank" rel="noopener noreferrer">
+            <span class="install-tag install-tag-cn" data-i18n="install_cn">汉化版（Android & PC）</span>
+            <h3 data-i18n="install_cn">汉化版（Android & PC）</h3>
+            <p>Shangshanruo666 / sm64coopdx-pack</p>
+            <span class="install-btn"><span data-i18n="install_download">前往下载</span></span>
+          </a>
+        </div>
+        <p class="install-note"><span data-i18n="install_note">下载后按页面说明安装即可；遇到问题可到社区交流。</span></p>
+      </div>
+    </section>
+
+    
+    <section id="explore" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="explore_title">探索模组</h2>
+            <p class="section-subtitle" data-i18n="explore_sub">浏览社区最新发布的作品</p>
+          </div>
+          <div class="explore-tools">
+            <button id="findPlayerBtn" class="btn btn-outline btn-sm"><span data-i18n="find_player">搜玩家</span></button>
+            <div class="sort-wrap">
+              <label for="sortSelect" data-i18n="sort">排序</label>
+              <select id="sortSelect">
+                <option value="newest" data-i18n="sort_newest">最新发布</option>
+                <option value="popular" data-i18n="sort_popular">最多下载</option>
+                <option value="liked" data-i18n="sort_liked">最多点赞</option>
+                <option value="name" data-i18n="sort_name">名称 A-Z</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="categoryTabs" class="category-tabs" role="tablist" aria-label="模组分类"></div>
+        <div id="modGrid" class="mod-grid"></div>
+        <div id="pagination" class="pagination" hidden></div>
+
+        <div id="emptyState" class="empty-state" hidden>
+          <h3 data-i18n="empty_title">还没有找到模组</h3>
+          <p id="emptyText">试试切换分类或搜索其他关键词吧。</p>
+          <button id="emptyPublishBtn" class="btn btn-primary" data-i18n="empty_btn">成为第一个发布者</button>
+        </div>
+      </div>
+    </section>
+
+    
+    <section id="categories" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="categories_title">模组分类</h2>
+            <p class="section-subtitle" data-i18n="categories_sub">找到适合你的那一类</p>
+          </div>
+        </div>
+        <div id="categoryCards" class="category-cards"></div>
+      </div>
+    </section>
+
+    
+    <section id="about" class="section">
+      <div class="container about-inner">
+        <div>
+          <h2 data-i18n="about_title">关于本站</h2>
+          <p data-i18n="about_p1">本站是 SM64 Co-op DX 社区的模组分享平台，供玩家发布和发现 Lua 模组、Romhack、Game 模组、CS 模组、动作集模组等内容。</p>
+          <p data-i18n="about_p2">注册后即可发布自己的模组、自定义头像与昵称，数据保存在云端数据库，所有人共享。</p>
+        </div>
+        <div class="about-note">
+          <strong data-i18n="about_tip">小提示</strong>
+          <p data-i18n="about_tip_text">关注喜欢的作者，他们发布新模组时你会收到铃铛提醒。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="forum" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="forum_title">社区论坛</h2>
+            <p class="section-subtitle" data-i18n="forum_sub">发帖交流、提问求助、分享你的想法</p>
+          </div>
+          <div class="explore-tools">
+            <div class="search-box forum-search">
+              <span class="search-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+              <input id="forumSearch" type="search" data-i18n-ph="forum_search_ph" placeholder="搜索帖子..." autocomplete="off">
+            </div>
+            <button id="forumNewBtn" class="btn btn-primary btn-sm">＋ <span data-i18n="forum_new">发起帖子</span></button>
+          </div>
+        </div>
+        <div id="forumList" class="forum-list"></div>
+        <div id="forumEmpty" class="empty-state" hidden>
+          <h3 data-i18n="forum_empty">还没有帖子</h3>
+          <p data-i18n="forum_empty_sub">来发第一个帖子吧。</p>
+        </div>
+      </div>
+    </section>
+   </div>
+
+    <section id="modPage" class="page-view" hidden>
+      <div class="container page-container">
+        <div class="page-topbar">
+          <button type="button" class="btn btn-ghost btn-sm page-back" data-back-home data-i18n="page_back">返回主页</button>
+        </div>
+        <div id="detailContent" class="detail-page-card"></div>
+      </div>
+    </section>
+
+    <section id="userPage" class="page-view" hidden>
+      <div class="container page-container">
+        <div class="page-topbar">
+          <button type="button" class="btn btn-ghost btn-sm page-back" data-back-home data-i18n="page_back">返回主页</button>
+        </div>
+        <div id="userContent" class="detail-page-card user-page-card"></div>
+      </div>
+    </section>
+  </main>
+
+  
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand footer-brand"><span class="brand-mark">M</span> SM64 <b>Co-op DX</b> Mods</div>
+      <p data-i18n="footer_note">非官方社区项目 · 仅供演示学习使用 · 与 Nintendo 无关联</p>
+    </div>
+  </footer>
+
+  
+  <div id="authModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab active" data-tab="login" role="tab" data-i18n="tab_login">登录</button>
+        <button class="auth-tab" data-tab="register" role="tab" data-i18n="tab_register">注册</button>
+      </div>
+
+      
+      <form id="loginForm" class="auth-form">
+        <div class="form-group">
+          <label for="loginEmail" data-i18n="label_email">邮箱</label>
+          <input id="loginEmail" type="email" placeholder="name@example.com" required>
+        </div>
+        <div class="form-group">
+          <label for="loginPassword" data-i18n="label_password">密码</label>
+          <input id="loginPassword" type="password" placeholder="请输入密码" required minlength="6">
+        </div>
+        <p id="loginError" class="form-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block" data-i18n="login_submit">登录</button>
+        <p class="form-switch"><span data-i18n="no_account">还没有账号？</span><button type="button" data-tab="register" data-i18n="register">注册</button></p>
+      </form>
+
+      
+      <form id="registerForm" class="auth-form" hidden>
+        <div class="avatar-picker">
+          <label class="avatar-preview" for="regAvatar" title="点击上传头像">
+            <img id="regAvatarPreview" alt="头像预览">
+            <span class="avatar-plus">＋</span>
+          </label>
+          <div class="avatar-hint">
+            <strong data-i18n="avatar_title">设置头像</strong>
+            <span data-i18n="avatar_hint">点击左侧上传（JPG / PNG，自动裁剪）</span>
+          </div>
+          <input id="regAvatar" type="file" accept="image/*" hidden>
+        </div>
+        <div class="form-group">
+          <label for="regName" data-i18n="label_name">昵称</label>
+          <input id="regName" type="text" data-i18n-ph="name_ph" placeholder="想叫什么名字？" required maxlength="24">
+        </div>
+        <div class="form-group">
+          <label for="regEmail" data-i18n="label_email">邮箱</label>
+          <input id="regEmail" type="email" placeholder="name@example.com" required>
+          <small class="field-hint" data-i18n="reg_email_hint">支持 QQ、163、Gmail 等任意邮箱</small>
+        </div>
+        <div class="form-group">
+          <label for="regPassword" data-i18n="label_password">密码</label>
+          <input id="regPassword" type="password" data-i18n-ph="pw_ph" placeholder="至少 8 位，含字母和数字" required>
+        </div>
+        <div class="form-group">
+          <label for="regConfirm" data-i18n="label_confirm">确认密码</label>
+          <input id="regConfirm" type="password" data-i18n-ph="confirm_ph" placeholder="再次输入密码" required>
+        </div>
+        <p id="registerError" class="form-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block" data-i18n="reg_submit">创建账号</button>
+        <p class="form-switch"><span data-i18n="has_account">已有账号？</span><button type="button" data-tab="login" data-i18n="login">去登录</button></p>
+      </form>
+    </div>
+  </div>
+
+  
+  <div id="publishModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="pub_title">发布模组</h2>
+        <p data-i18n="pub_sub">分享你的作品给社区</p>
+      </div>
+      <form id="publishForm" class="publish-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="pubCategory"><span data-i18n="pub_category">模组分类</span> <span class="req">*</span></label>
+            <select id="pubCategory" required></select>
+          </div>
+          <div class="form-group">
+            <label for="pubVersion" data-i18n="pub_version">版本号</label>
+            <input id="pubVersion" type="text" placeholder="如 v1.0.0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="pubTitle"><span data-i18n="pub_name">模组名称</span> <span class="req">*</span></label>
+          <input id="pubTitle" type="text" data-i18n-ph="name_ph" placeholder="给你的模组起个名字" required maxlength="60">
+        </div>
+        <div class="form-group">
+          <label for="pubDesc"><span data-i18n="pub_desc">简介</span> <span class="req">*</span> <span class="label-note" data-i18n="pub_md_supported">支持 Markdown</span></label>
+          <textarea id="pubDesc" rows="7" placeholder="介绍一下你的模组有什么特色..." required></textarea>
+          <small class="field-hint"><span id="pubDescCount">0</span> · <span data-i18n="pub_desc_hint">字数无上限，想写多少写多少</span></small>
+          <small class="field-hint"># 标题 · **粗体** · *斜体* · `代码` · - 列表 · [链接](https://...) · ![图片](https://...)</small>
+        </div>
+
+        
+        <div class="form-group">
+          <label data-i18n="pub_downloads">下载资源（链接 / 文件）</label>
+          <div id="downloadList" class="dynamic-list"></div>
+          <div class="add-row">
+            <button type="button" id="addLinkBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_link">＋ 添加链接</button>
+            <button type="button" id="addFileBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_file">＋ 上传文件</button>
+            <input id="pubFileInput" type="file" multiple hidden>
+          </div>
+          <small class="field-hint" data-i18n="pub_upload_hint">上传文件会占用 Supabase Storage；外链只保存网址不占存储。支持 .lua / .zip / .7z 等任意文件</small>
+        </div>
+
+        
+        <div class="form-group">
+          <label data-i18n="pub_cover">封面图片</label>
+          <div class="cover-picker">
+            <label class="cover-preview" for="pubCoverFile" title="点击上传封面">
+              <img id="pubCoverPreview" alt="封面预览">
+              <span class="cover-plus">＋</span>
+            </label>
+            <div class="cover-side">
+              <input id="pubCover" type="url" data-i18n-ph="pub_cover_ph" placeholder="封面地址，留空用默认图">
+              <input id="pubCoverFile" type="file" accept="image/*" hidden>
+              <small class="field-hint cover-local-hint" data-i18n="pub_cover_local_hint">选择本地图片后可拖动选区裁剪封面</small>
+            </div>
+          </div>
+          <small class="field-hint" data-i18n="pub_cover_hint">填外链只保存网址，不占 Supabase 存储；上传封面才会占用存储</small>
+        </div>
+
+        
+        <div class="form-group">
+          <label data-i18n="pub_images">效果展示图（可多张）</label>
+          <div id="imageList" class="image-list"></div>
+          <div class="add-row">
+            <button type="button" id="addImageBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_image">＋ 添加图片</button>
+            <input id="pubImageInput" type="file" accept="image/*" multiple hidden>
+          </div>
+        </div>
+
+        
+        <div class="form-group">
+          <label data-i18n="pub_videos">视频展示（可多个）</label>
+          <div id="videoList" class="dynamic-list"></div>
+          <div class="add-row">
+            <button type="button" id="addVideoBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_video">＋ 上传视频</button>
+            <button type="button" id="addVideoLinkBtn" class="btn btn-ghost btn-sm" data-i18n="pub_add_video_link">＋ 添加视频链接</button>
+            <input id="pubVideoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" multiple hidden>
+          </div>
+          <small class="field-hint" data-i18n="pub_video_hint">支持上传 MP4/WebM（单个 ≤ 50MB），或填写 B 站 / YouTube / 视频直链</small>
+        </div>
+
+        <div class="form-group">
+          <label for="pubTags" data-i18n="pub_tags">标签（用逗号分隔）</label>
+          <input id="pubTags" type="text" placeholder="例如: 多人, 画质, 冒险">
+        </div>
+        <div class="form-group repost-group">
+          <label class="check-line"><input id="pubRepost" type="checkbox"> <span data-i18n="pub_repost">转载作品（非本人原创）</span></label>
+          <input id="pubRepostSource" type="text" class="repost-source-input" data-i18n-ph="pub_repost_ph" placeholder="原作者或原出处链接（可选）" hidden>
+        </div>
+        <p id="publishError" class="form-error" hidden></p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close data-i18n="profile_cancel">取消</button>
+          <button type="submit" class="btn btn-primary" data-i18n="pub_submit">发布模组</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  
+  <div id="cropModal" class="modal crop-modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="crop_title">裁剪封面</h2>
+        <p data-i18n="crop_hint">拖动选区选择封面区域，拖动右下角可调整大小</p>
+      </div>
+      <div class="crop-stage" id="cropStage">
+        <img id="cropImage" alt="" draggable="false">
+        <div id="cropBox" class="crop-box"><span class="crop-handle" data-crop-handle="se"></span></div>
+      </div>
+      <div class="crop-actions">
+        <span class="crop-size" id="cropSize"></span>
+        <button type="button" class="btn btn-ghost" id="cropCancel" data-i18n="profile_cancel">取消</button>
+        <button type="button" class="btn btn-primary" id="cropApply" data-i18n="crop_apply">使用该区域</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="profileModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg profile-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div id="profileContent"></div>
+    </div>
+  </div>
+
+  
+
+  
+  <div id="switchModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head"><h2 data-i18n="menu_switch">切换账号</h2></div>
+      <div class="switch-search-wrap">
+        <span class="switch-search-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <input id="switchSearch" type="text" class="switch-search" placeholder="搜索本机账号昵称或邮箱" autocomplete="off">
+      </div>
+      <div id="switchSecurityNote" class="switch-security-note">仅显示本机登录过的账号。切换到其他账号需验证该账号密码，请勿在公共设备使用。</div>
+      <div id="switchList" class="switch-list"></div>
+      <div id="switchVerify" class="switch-verify" hidden>
+        <p id="switchVerifyHint" class="switch-verify-hint"></p>
+        <input id="switchVerifyPw" type="password" placeholder="请输入该账号的密码" autocomplete="off" maxlength="128">
+        <p id="switchVerifyError" class="form-error" hidden></p>
+        <div class="switch-verify-actions">
+          <button id="switchVerifyCancel" class="btn btn-ghost" type="button">返回</button>
+          <button id="switchVerifyBtn" class="btn btn-primary" type="button">确认切换</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="findPlayerModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="find_player_title">搜索玩家</h2>
+        <p data-i18n="find_player_hint">输入昵称找到玩家，点进主页查看他发布的模组</p>
+      </div>
+      <div class="find-player-box">
+        <input id="findPlayerInput" type="search" data-i18n-ph="find_player_ph" placeholder="输入玩家昵称..." autocomplete="off">
+        <div id="findPlayerResults" class="find-player-results"></div>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="settingsModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-sm">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="settings_title">设置</h2>
+        <p data-i18n="settings_desc">这些设置会保存到云端，下次登录自动恢复。</p>
+      </div>
+      <div class="settings-form">
+        <div class="form-group">
+          <label for="setLanguage" data-i18n="settings_language">界面语言</label>
+          <select id="setLanguage"></select>
+        </div>
+        <div class="form-group">
+          <label for="setCountry" data-i18n="settings_country">国家</label>
+          <select id="setCountry"></select>
+        </div>
+        <div class="form-group">
+          <label for="setTimezone" data-i18n="settings_timezone">时区</label>
+          <select id="setTimezone"></select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="settings_account">账号信息</label>
+          <p id="settingsEmail" class="settings-email"></p>
+        </div>
+        <p id="settingsError" class="form-error" hidden></p>
+        <button id="settingsSaveBtn" class="btn btn-primary btn-block" data-i18n="settings_save">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  
+  <div id="luaApiModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg doc-modal">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="luaapi_title">Lua API 文档</h2>
+        <p data-i18n="luaapi_sub">官方 API 与托比手册</p>
+      </div>
+      <div class="doc-grid">
+        <a class="doc-card" href="https://github.com/coop-deluxe/sm64coopdx/blob/main/docs/lua/lua.md" target="_blank" rel="noopener noreferrer">
+          <h3 data-i18n="luaapi_official">官方 API 文档</h3>
+          <p data-i18n="luaapi_official_desc">sm64coopdx 官方 Lua API 参考手册，跳转至 GitHub 查看。</p>
+          <span class="doc-go" data-i18n="luaapi_open">打开文档 ↗</span>
+        </a>
+        <a class="doc-card" href="assets/docs/Lua-Manual-V1.5.rtf" target="_blank" rel="noopener noreferrer" download>
+          <h3 data-i18n="luaapi_toby">托比手册（Lua 手冊 V1.5）</h3>
+          <p data-i18n="luaapi_toby_desc">Toby 编写的 Lua 手册 RTF 文件，可下载到本地查看。</p>
+          <span class="doc-go" data-i18n="luaapi_download">下载手册</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div id="wikiModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg wiki-modal">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="wiki_title">官方 Wiki</h2>
+        <p data-i18n="wiki_sub">sm64coopdx 官方维基内容</p>
+      </div>
+      <div class="wiki-frame-wrap">
+        <iframe id="wikiFrame" src="https://github.com/coop-deluxe/sm64coopdx/wiki" title="官方 Wiki" loading="lazy" referrerpolicy="no-referrer"></iframe>
+      </div>
+      <a class="btn btn-outline btn-block wiki-open-external" href="https://github.com/coop-deluxe/sm64coopdx/wiki" target="_blank" rel="noopener noreferrer" data-i18n="wiki_open_external">在 GitHub 打开完整 Wiki ↗</a>
+    </div>
+  </div>
+
+  <div id="forumNewModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="forum_new_title">发起帖子</h2>
+        <p data-i18n="forum_new_sub">分享想法、提问或发布资源</p>
+      </div>
+      <form id="forumNewForm" class="publish-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="forumCategory"><span data-i18n="forum_category">板块</span> <span class="req">*</span></label>
+            <select id="forumCategory" required>
+              <option value="general" data-i18n="forum_cat_general">综合讨论</option>
+              <option value="help" data-i18n="forum_cat_help">提问求助</option>
+              <option value="share" data-i18n="forum_cat_share">资源分享</option>
+              <option value="showcase" data-i18n="forum_cat_showcase">作品展示</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="forumFlair" data-i18n="forum_flair">标签</label>
+            <select id="forumFlair">
+              <option value="" data-i18n="forum_flair_none">无</option>
+              <option value="discussion" data-i18n="forum_flair_discussion">讨论</option>
+              <option value="question" data-i18n="forum_flair_question">提问</option>
+              <option value="solved" data-i18n="forum_flair_solved">已解决</option>
+              <option value="guide" data-i18n="forum_flair_guide">教程</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="forumTitle"><span data-i18n="forum_title_label">标题</span> <span class="req">*</span></label>
+          <input id="forumTitle" type="text" data-i18n-ph="forum_title_ph" placeholder="帖子标题" required maxlength="120">
+        </div>
+        <div class="form-group">
+          <label for="forumBody"><span data-i18n="forum_body">正文</span> <span class="req">*</span></label>
+          <textarea id="forumBody" rows="10" data-i18n-ph="forum_body_ph" placeholder="写下你的内容..." required></textarea>
+        </div>
+        <div class="form-group">
+          <label data-i18n="forum_attach">附件图片（可选）</label>
+          <div id="forumAttachList" class="image-list"></div>
+          <div class="add-row">
+            <button type="button" id="forumAddAttachBtn" class="btn btn-ghost btn-sm">＋ <span data-i18n="forum_add_attach">添加图片</span></button>
+            <input id="forumAttachInput" type="file" accept="image/*" multiple hidden>
+          </div>
+        </div>
+        <p id="forumNewError" class="form-error" hidden></p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close data-i18n="profile_cancel">取消</button>
+          <button type="submit" class="btn btn-primary" data-i18n="forum_publish">发布帖子</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="forumTopicModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg forum-topic-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div id="forumTopicContent"></div>
+    </div>
+  </div>
+
+  <div id="adminModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg admin-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="admin_title">管理后台</h2>
+        <p data-i18n="admin_sub">审核注册与模组、管理玩家内容</p>
+      </div>
+      <div class="admin-tabs" role="tablist">
+        <button class="admin-tab active" data-admintab="regusers" data-i18n="admin_tab_users">注册审核</button>
+        <button class="admin-tab" data-admintab="mods" data-i18n="admin_tab_mods">模组审核</button>
+        <button class="admin-tab" data-admintab="switch" data-i18n="admin_tab_switch">账号管理</button>
+      </div>
+      <div id="adminPanel"></div>
+    </div>
+  </div>
+
+  <div id="dmModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card modal-card-lg dm-card">
+      <button class="modal-close" data-close aria-label="关闭">×</button>
+      <div class="modal-head">
+        <h2 data-i18n="dm_title">私信</h2>
+        <p data-i18n="dm_sub">与玩家私信交流</p>
+      </div>
+      <div class="dm-layout">
+        <aside class="dm-side">
+          <input id="dmSearch" type="search" class="dm-search" data-i18n-ph="dm_search_ph" placeholder="搜索玩家开始私信..." autocomplete="off">
+          <div id="dmConvs" class="dm-convs"></div>
+        </aside>
+        <section class="dm-main">
+          <div id="dmChatHead" class="dm-chat-head"></div>
+          <div id="dmMessages" class="dm-messages"></div>
+          <div id="dmLimitNote" class="dm-limit-note" hidden></div>
+          <form id="dmForm" class="dm-form" hidden>
+            <textarea id="dmInput" rows="2" data-i18n-ph="dm_placeholder" placeholder="输入消息..."></textarea>
+            <button type="submit" class="btn btn-primary btn-sm" data-i18n="dm_send">发送</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <button type="button" class="lightbox-close" data-lightbox-close aria-label="关闭">×</button>
+    <button type="button" class="lightbox-nav lightbox-prev" data-lightbox-prev aria-label="上一张">‹</button>
+    <img id="lightboxImg" alt="">
+    <button type="button" class="lightbox-nav lightbox-next" data-lightbox-next aria-label="下一张">›</button>
+    <div id="lightboxCounter" class="lightbox-counter"></div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="assets/js/i18n.js?v=24"></script>
+  <script src="assets/js/app.js?v=25"></script>
+</body>
+</html>
