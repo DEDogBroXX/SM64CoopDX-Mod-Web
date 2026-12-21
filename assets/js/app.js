@@ -33,6 +33,15 @@
   const UPSERT = { 'Prefer': 'resolution=merge-duplicates,return=representation' };
   const dbFetchAll = table => sbRequest(table + '?select=*');
   const dbFetch = (table, query) => sbRequest(table + '?' + query);
+  const missingTables = new Set();
+  async function fetchOptional(table) {
+    if (missingTables.has(table)) return null;
+    try { return await dbFetchAll(table); }
+    catch (e) {
+      if (/\(404\)|does not exist|schema cache/i.test(e.message || '')) missingTables.add(table);
+      return null;
+    }
+  }
   const NEW_COLS_BY_TABLE = {
     users: ['approved'],
     mods: ['status', 'reject_reason', 'reviewed_at', 'is_repost', 'repost_source'],
@@ -455,33 +464,25 @@
   async function loadData() {
     const savedLang = localStorage.getItem(KEYS.lang);
     if (savedLang) uiLang = savedLang;
-    try {
-      const [uRows, mRows, nRows] = await Promise.all([
-        dbFetchAll('users'), dbFetchAll('mods'), dbFetchAll('notifications'),
-      ]);
-      users = (uRows || []).map(rowToUser);
-      mods = (mRows || []).map(rowToMod);
-      notifications = (nRows || []).map(rowToNotif);
+    const core = p => p.then(v => ({ ok: true, v }), () => ({ ok: false }));
+    const [uRes, mRes, nRes, tRes, pRes, msgRes, cRes] = await Promise.all([
+      core(dbFetchAll('users')), core(dbFetchAll('mods')), core(dbFetchAll('notifications')),
+      core(fetchOptional('forum_topics')), core(fetchOptional('forum_posts')),
+      core(fetchOptional('direct_messages')), core(fetchOptional('mod_comments')),
+    ]);
+    if (uRes.ok && mRes.ok && nRes.ok) {
+      users = (uRes.v || []).map(rowToUser);
+      mods = (mRes.v || []).map(rowToMod);
+      notifications = (nRes.v || []).map(rowToNotif);
       offline = false;
-    } catch (e) {
-      console.error('加载数据失败', e);
+    } else {
+      console.error('加载数据失败');
       users = []; mods = []; notifications = []; offline = true;
     }
-    try {
-      const [tRows, pRows] = await Promise.all([
-        dbFetchAll('forum_topics'), dbFetchAll('forum_posts'),
-      ]);
-      forumTopics = (tRows || []).map(rowToTopic);
-      forumPosts = (pRows || []).map(rowToPost);
-    } catch (e) { forumTopics = []; forumPosts = []; }
-    try {
-      const msgRows = await dbFetchAll('direct_messages');
-      messages = (msgRows || []).map(rowToMessage);
-    } catch (e) { messages = []; }
-    try {
-      const cRows = await dbFetchAll('mod_comments');
-      comments = (cRows || []).map(rowToComment);
-    } catch (e) { comments = []; }
+    forumTopics = (tRes.ok && tRes.v ? tRes.v : []).map(rowToTopic);
+    forumPosts = (pRes.ok && pRes.v ? pRes.v : []).map(rowToPost);
+    messages = (msgRes.ok && msgRes.v ? msgRes.v : []).map(rowToMessage);
+    comments = (cRes.ok && cRes.v ? cRes.v : []).map(rowToComment);
     const sid = localStorage.getItem(KEYS.session);
     currentUser = sid ? users.find(u => u.id === sid && u.approved !== false) || null : null;
     if (!currentUser && sid) localStorage.removeItem(KEYS.session);
@@ -2162,7 +2163,7 @@
     markLiveSnapshot();
     syncTimer = setInterval(() => {
       if (document.visibilityState === 'visible' && !offline) liveSync();
-    }, 6000);
+    }, 8000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && !offline) liveSync();
     });
@@ -2178,14 +2179,15 @@
       const sigMsgs = () => messages.map(m => m.id + (m.read ? '1' : '0')).join('|');
       const sigComments = () => comments.map(c => [c.id, c.modId, c.body, c.userId].join(':')).join('|');
       const prevMods = sigMods(), prevUsers = sigUsers(), prevNotifs = sigNotifs(), prevForum = sigForum(), prevMsgSig = sigMsgs(), prevCommentSig = sigComments();
+      const needSocial = !!currentUser;
       const [uRows, mRows, nRows, tRows, pRows, msgRows, cRows] = await Promise.all([
         dbFetchAll('users').catch(() => null),
         dbFetchAll('mods').catch(() => null),
-        dbFetchAll('notifications').catch(() => null),
-        dbFetchAll('forum_topics').catch(() => null),
-        dbFetchAll('forum_posts').catch(() => null),
-        dbFetchAll('direct_messages').catch(() => null),
-        dbFetchAll('mod_comments').catch(() => null),
+        needSocial ? dbFetchAll('notifications').catch(() => null) : Promise.resolve(notifications),
+        fetchOptional('forum_topics'),
+        fetchOptional('forum_posts'),
+        needSocial ? fetchOptional('direct_messages') : Promise.resolve(messages),
+        fetchOptional('mod_comments'),
       ]);
       if (!uRows || !mRows || !nRows) return;
       users = uRows.map(rowToUser);
