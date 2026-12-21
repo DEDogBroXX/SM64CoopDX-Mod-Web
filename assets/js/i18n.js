@@ -1,6 +1,13 @@
 
 window.I18N = {
   'zh-CN': {
+    admin_select_all: '全选',
+    admin_delete_selected: '注销所选',
+    admin_delete_account: '注销',
+    admin_delete_confirm: '确定注销选中的 {count} 个账号吗？其发布的模组、评论、论坛帖子与私信也会一并删除，且无法恢复。',
+    admin_delete_self_tip: '不能注销当前登录的账号',
+    admin_deleted: '已注销 {count} 个账号',
+    admin_delete_fail: '有 {failed} 个账号注销失败，请稍后重试',
     delete_account_confirm: '确定注销账号「{name}」吗？此操作不可恢复：你的模组、评论、论坛帖子、私信与关注关系都会被删除。',
     delete_mod_confirm: '确定删除模组「{title}」吗？此操作不可恢复。',
     link_invalid: '请输入以 http:// 或 https:// 开头的有效链接',
@@ -268,6 +275,13 @@ window.I18N = {
   },
 
   'en': {
+    admin_select_all: 'Select all',
+    admin_delete_selected: 'Delete selected',
+    admin_delete_account: 'Delete',
+    admin_delete_confirm: 'Delete the {count} selected account(s)? Their mods, comments, forum posts and messages will also be deleted. This cannot be undone.',
+    admin_delete_self_tip: 'You cannot delete the account you are signed in with',
+    admin_deleted: 'Deleted {count} account(s)',
+    admin_delete_fail: 'Failed to delete {failed} account(s), please try again later',
     delete_account_confirm: 'Delete account "{name}"? This cannot be undone. Your mods, comments, forum posts, messages and follows will all be deleted.',
     delete_mod_confirm: 'Delete mod "{title}"? This cannot be undone.',
     link_invalid: 'Please enter a valid link starting with http:// or https://',
@@ -533,6 +547,13 @@ window.I18N = {
   },
 
   'ja': {
+    admin_select_all: 'すべて選択',
+    admin_delete_selected: '選択を削除',
+    admin_delete_account: '削除',
+    admin_delete_confirm: '選択した {count} 件のアカウントを削除しますか？投稿したMOD、コメント、フォーラム投稿、DMも削除され、元に戻せません。',
+    admin_delete_self_tip: '現在ログイン中のアカウントは削除できません',
+    admin_deleted: '{count} 件のアカウントを削除しました',
+    admin_delete_fail: '{failed} 件のアカウントの削除に失敗しました。後でもう一度お試しください',
     delete_account_confirm: 'アカウント「{name}」を削除しますか？この操作は元に戻せません。あなたのMOD、コメント、フォーラム投稿、DM、フォロー関係もすべて削除されます。',
     delete_mod_confirm: 'MOD「{title}」を削除しますか？この操作は元に戻せません。',
     link_invalid: 'http:// または https:// で始まる有効なリンクを入力してください',
@@ -798,6 +819,13 @@ window.I18N = {
   },
 
   'ko': {
+    admin_select_all: '전체 선택',
+    admin_delete_selected: '선택 삭제',
+    admin_delete_account: '삭제',
+    admin_delete_confirm: '선택한 {count}개 계정을 삭제하시겠습니까? 작성한 모드, 댓글, 포럼 글, 쪽지도 함께 삭제되며 되돌릴 수 없습니다.',
+    admin_delete_self_tip: '현재 로그인한 계정은 삭제할 수 없습니다',
+    admin_deleted: '{count}개 계정을 삭제했습니다',
+    admin_delete_fail: '{failed}개 계정 삭제에 실패했습니다. 잠시 후 다시 시도하세요',
     delete_account_confirm: '"{name}" 계정을 탈퇴하시겠습니까? 이 작업은 되돌릴 수 없습니다. 회원님의 모드, 댓글, 포럼 게시글, 쪽지, 팔로우 관계가 모두 삭제됩니다.',
     delete_mod_confirm: '"{title}" 모드를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.',
     link_invalid: 'http:// 또는 https://로 시작하는 올바른 링크를 입력하세요',
@@ -1063,6 +1091,13 @@ window.I18N = {
   },
 
   'es': {
+    admin_select_all: 'Seleccionar todo',
+    admin_delete_selected: 'Eliminar seleccionados',
+    admin_delete_account: 'Eliminar',
+    admin_delete_confirm: '¿Eliminar las {count} cuentas seleccionadas? También se eliminarán sus mods, comentarios, temas del foro y mensajes, y no se puede deshacer.',
+    admin_delete_self_tip: 'No puedes eliminar la cuenta con la que has iniciado sesión',
+    admin_deleted: 'Se eliminaron {count} cuenta(s)',
+    admin_delete_fail: 'No se pudieron eliminar {failed} cuenta(s), inténtalo más tarde',
     delete_account_confirm: '¿Eliminar la cuenta "{name}"? Esta acción no se puede deshacer. Se eliminarán tus mods, comentarios, temas del foro, mensajes y seguidos.',
     delete_mod_confirm: '¿Eliminar el mod "{title}"? Esta acción no se puede deshacer.',
     link_invalid: 'Introduce un enlace válido que empiece por http:// o https://',
@@ -1328,6 +1363,13 @@ window.I18N = {
   },
 
   'fr': {
+    admin_select_all: 'Tout sélectionner',
+    admin_delete_selected: 'Supprimer la sélection',
+    admin_delete_account: 'Supprimer',
+    admin_delete_confirm: 'Supprimer les {count} comptes sélectionnés ? Leurs mods, commentaires, sujets du forum et messages seront aussi supprimés, sans possibilité de retour.',
+    admin_delete_self_tip: 'Vous ne pouvez pas supprimer le compte avec lequel vous êtes connecté',
+    admin_deleted: '{count} compte(s) supprimé(s)',
+    admin_delete_fail: 'Échec de la suppression de {failed} compte(s), veuillez réessayer plus tard',
     delete_account_confirm: 'Supprimer le compte « {name} » ? Cette action est irréversible. Vos mods, commentaires, sujets du forum, messages et abonnements seront supprimés.',
     delete_mod_confirm: 'Supprimer le mod « {title} » ? Cette action est irréversible.',
     link_invalid: 'Veuillez saisir un lien valide commençant par http:// ou https://',
@@ -1593,6 +1635,13 @@ window.I18N = {
   },
 
   'de': {
+    admin_select_all: 'Alle auswählen',
+    admin_delete_selected: 'Auswahl löschen',
+    admin_delete_account: 'Löschen',
+    admin_delete_confirm: 'Die {count} ausgewählten Konten löschen? Ihre Mods, Kommentare, Forenbeiträge und Nachrichten werden ebenfalls gelöscht. Dies kann nicht rückgängig gemacht werden.',
+    admin_delete_self_tip: 'Das Konto, mit dem du angemeldet bist, kann nicht gelöscht werden',
+    admin_deleted: '{count} Konto/Konten gelöscht',
+    admin_delete_fail: '{failed} Konto/Konten konnten nicht gelöscht werden, bitte später erneut versuchen',
     delete_account_confirm: 'Konto „{name}“ wirklich löschen? Dies kann nicht rückgängig gemacht werden. Deine Mods, Kommentare, Forenbeiträge, Nachrichten und Follows werden gelöscht.',
     delete_mod_confirm: 'Mod „{title}“ wirklich löschen? Dies kann nicht rückgängig gemacht werden.',
     link_invalid: 'Bitte gib einen gültigen Link ein, der mit http:// oder https:// beginnt',
@@ -1858,6 +1907,13 @@ window.I18N = {
   },
 
   'it': {
+    admin_select_all: 'Seleziona tutto',
+    admin_delete_selected: 'Elimina selezionati',
+    admin_delete_account: 'Elimina',
+    admin_delete_confirm: 'Eliminare i {count} account selezionati? Verranno eliminati anche mod, commenti, post del forum e messaggi: l’operazione è irreversibile.',
+    admin_delete_self_tip: 'Non puoi eliminare l’account con cui hai effettuato l’accesso',
+    admin_deleted: 'Eliminati {count} account',
+    admin_delete_fail: 'Eliminazione di {failed} account non riuscita, riprova più tardi',
     delete_account_confirm: 'Eliminare l’account "{name}"? L’operazione è irreversibile. Verranno eliminati mod, commenti, post del forum, messaggi e follow.',
     delete_mod_confirm: 'Eliminare il mod "{title}"? L’operazione è irreversibile.',
     link_invalid: 'Inserisci un link valido che inizi con http:// o https://',
@@ -2123,6 +2179,13 @@ window.I18N = {
   },
 
   'pt': {
+    admin_select_all: 'Selecionar tudo',
+    admin_delete_selected: 'Excluir selecionados',
+    admin_delete_account: 'Excluir',
+    admin_delete_confirm: 'Excluir as {count} contas selecionadas? Seus mods, comentários, tópicos do fórum e mensagens também serão excluídos, sem possibilidade de desfazer.',
+    admin_delete_self_tip: 'Você não pode excluir a conta em que está conectado',
+    admin_deleted: '{count} conta(s) excluída(s)',
+    admin_delete_fail: 'Falha ao excluir {failed} conta(s), tente novamente mais tarde',
     delete_account_confirm: 'Excluir a conta "{name}"? Esta ação não pode ser desfeita. Seus mods, comentários, tópicos do fórum, mensagens e seguidores serão excluídos.',
     delete_mod_confirm: 'Excluir o mod "{title}"? Esta ação não pode ser desfeita.',
     link_invalid: 'Digite um link válido começando com http:// ou https://',
@@ -2388,6 +2451,13 @@ window.I18N = {
   },
 
   'ru': {
+    admin_select_all: 'Выбрать все',
+    admin_delete_selected: 'Удалить выбранные',
+    admin_delete_account: 'Удалить',
+    admin_delete_confirm: 'Удалить выбранные аккаунты ({count})? Их моды, комментарии, темы форума и сообщения также будут удалены без возможности восстановления.',
+    admin_delete_self_tip: 'Нельзя удалить аккаунт, в котором вы сейчас вошли',
+    admin_deleted: 'Удалено аккаунтов: {count}',
+    admin_delete_fail: 'Не удалось удалить аккаунтов: {failed}. Попробуйте позже',
     delete_account_confirm: 'Удалить аккаунт «{name}»? Это действие необратимо: ваши моды, комментарии, темы форума, сообщения и подписки будут удалены.',
     delete_mod_confirm: 'Удалить мод «{title}»? Это действие необратимо.',
     link_invalid: 'Введите корректную ссылку, начинающуюся с http:// или https://',
@@ -2653,6 +2723,13 @@ window.I18N = {
   },
 
   'nl': {
+    admin_select_all: 'Alles selecteren',
+    admin_delete_selected: 'Geselecteerde verwijderen',
+    admin_delete_account: 'Verwijderen',
+    admin_delete_confirm: 'De {count} geselecteerde accounts verwijderen? Hun mods, reacties, forumberichten en privéberichten worden ook verwijderd. Dit kan niet ongedaan worden gemaakt.',
+    admin_delete_self_tip: 'Je kunt het account waarmee je bent ingelogd niet verwijderen',
+    admin_deleted: '{count} account(s) verwijderd',
+    admin_delete_fail: 'Verwijderen van {failed} account(s) mislukt, probeer het later opnieuw',
     delete_account_confirm: 'Account "{name}" verwijderen? Dit kan niet ongedaan worden gemaakt. Je mods, reacties, forumberichten, privéberichten en volgers worden verwijderd.',
     delete_mod_confirm: 'Mod "{title}" verwijderen? Dit kan niet ongedaan worden gemaakt.',
     link_invalid: 'Voer een geldige link in die begint met http:// of https://',
@@ -2918,6 +2995,13 @@ window.I18N = {
   },
 
   'cs': {
+    admin_select_all: 'Vybrat vše',
+    admin_delete_selected: 'Smazat vybrané',
+    admin_delete_account: 'Smazat',
+    admin_delete_confirm: 'Smazat {count} vybraných účtů? Jejich mody, komentáře, příspěvky na fóru a zprávy budou také smazány a nelze to vrátit.',
+    admin_delete_self_tip: 'Nelze smazat účet, ve kterém jste přihlášeni',
+    admin_deleted: 'Smazáno účtů: {count}',
+    admin_delete_fail: 'Smazání {failed} účtů selhalo, zkuste to později',
     delete_account_confirm: 'Smazat účet „{name}“? Tuto akci nelze vrátit zpět. Vaše mody, komentáře, příspěvky na fóru, zprávy a sledování budou smazány.',
     delete_mod_confirm: 'Smazat mod „{title}“? Tuto akci nelze vrátit zpět.',
     link_invalid: 'Zadejte platný odkaz začínající na http:// nebo https://',
@@ -3183,6 +3267,13 @@ window.I18N = {
   },
 
   'pl': {
+    admin_select_all: 'Zaznacz wszystko',
+    admin_delete_selected: 'Usuń zaznaczone',
+    admin_delete_account: 'Usuń',
+    admin_delete_confirm: 'Usunąć {count} zaznaczonych kont? Ich mody, komentarze, posty na forum i wiadomości również zostaną usunięte i nie da się tego cofnąć.',
+    admin_delete_self_tip: 'Nie można usunąć konta, na którym jesteś zalogowany',
+    admin_deleted: 'Usunięto kont: {count}',
+    admin_delete_fail: 'Nie udało się usunąć kont: {failed}. Spróbuj ponownie później',
     delete_account_confirm: 'Usunąć konto „{name}“? Tej operacji nie można cofnąć. Twoje mody, komentarze, posty na forum, wiadomości i obserwacje zostaną usunięte.',
     delete_mod_confirm: 'Usunąć mod „{title}“? Tej operacji nie można cofnąć.',
     link_invalid: 'Podaj prawidłowy link zaczynający się od http:// lub https://',
