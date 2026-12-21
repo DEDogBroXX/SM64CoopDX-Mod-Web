@@ -308,6 +308,7 @@
   let forumSearch = '', currentTopicId = null, forumAttach = [], adminTab = 'regusers';
   let dmPeerId = null, dmSearchQuery = '';
   let syncTimer = null, syncing = false, knownModIds = new Set(), knownNotifIds = new Set(), knownMsgIds = new Set();
+  let searchTimer = null, searchComposing = false;
 
   
   const $  = (sel, root = document) => root.querySelector(sel);
@@ -327,6 +328,12 @@
       .replace(/[`*_~]+/g, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+  const plainCache = new WeakMap();
+  function modPlain(m) {
+    let v = plainCache.get(m);
+    if (v === undefined) { v = plainDesc(m.desc); plainCache.set(m, v); }
+    return v;
   }
   function renderMarkdown(src) {
     let text = String(src || '').replace(/\r\n?/g, '\n');
@@ -389,6 +396,7 @@
 
   
   function dict(lang) { return (window.I18N && window.I18N[lang]) || window.I18N['zh-CN'] || {}; }
+  function tHas(key) { return dict(uiLang)[key] || dict('zh-CN')[key] || ''; }
   function t(key, vars) {
     let str = dict(uiLang)[key] || dict('zh-CN')[key] || key;
     if (vars) for (const k in vars) str = str.replace(new RegExp('\\{' + k + '\\}', 'g'), vars[k]);
@@ -810,7 +818,7 @@
       }
       const catOk = activeCategory === 'all' || m.category === activeCategory;
       const q = searchQuery.trim().toLowerCase();
-      const searchOk = !q || `${m.title} ${plainDesc(m.desc)} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
+      const searchOk = !q || `${m.title} ${modPlain(m)} ${(m.tags||[]).join(' ')} ${m.authorName}`.toLowerCase().includes(q);
       return catOk && searchOk;
     });
     list.sort((a, b) => {
@@ -822,7 +830,7 @@
     return list;
   }
   function coverHTML(m) {
-    if (m.cover) return `<img src="${escapeHtml(m.cover)}" alt="" onerror="this.style.display='none'">`;
+    if (m.cover) return `<img src="${escapeHtml(m.cover)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">`;
     return '';
   }
   function modCardHTML(m) {
@@ -837,7 +845,7 @@
       </div>
       <div class="mod-body">
         <div class="mod-title">${m.isRepost ? `<span class="repost-chip">${escapeHtml(t('repost_badge'))}</span>` : ''}${escapeHtml(m.title)}</div>
-        <div class="mod-desc">${escapeHtml(plainDesc(m.desc).slice(0, 160))}</div>
+        <div class="mod-desc">${escapeHtml(modPlain(m).slice(0, 160))}</div>
         <div class="mod-tags">${tags}</div>
         <div class="mod-meta">
           <span class="mod-author" data-user="${m.authorId}" title="查看资料" style="cursor:pointer"><img src="${escapeHtml(m.authorAvatar || defaultAvatar(m.authorName))}" alt=""><span>${escapeHtml(m.authorName)}</span></span>
@@ -1621,7 +1629,7 @@
     const btn = self
       ? `<button class="btn btn-ghost" disabled>${escapeHtml(t('user_self'))}</button>`
       : `<div class="user-actions"><button class="btn ${isFollowing(u.id) ? 'btn-outline' : 'btn-primary'}" data-follow="${u.id}">${isFollowing(u.id) ? escapeHtml(t('user_following')) : escapeHtml(t('user_follow'))}</button><button class="btn btn-outline" data-dm="${u.id}">${escapeHtml(t('dm_start'))}</button></div>`;
-    const country = u.country ? t('country_' + u.country.toLowerCase()) || u.country : '';
+    const country = u.country ? (tHas('country_' + String(u.country).toUpperCase()) || u.country) : '';
     box.innerHTML = `
       <div class="profile-header">
         <img class="profile-avatar" src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="头像">
@@ -1770,7 +1778,7 @@
     const langSel = $('#setLanguage');
     langSel.innerHTML = Object.keys(window.I18N).map(k => `<option value="${k}">${window.I18N[k].flag} ${window.I18N[k].langName}</option>`).join('');
     const countrySel = $('#setCountry');
-    countrySel.innerHTML = '<option value="">—</option>' + COUNTRIES.map(c => `<option value="${c}">${escapeHtml(t('country_' + c.toLowerCase()))}</option>`).join('');
+    countrySel.innerHTML = '<option value="">—</option>' + COUNTRIES.map(c => `<option value="${c}">${escapeHtml(tHas('country_' + String(c).toUpperCase()) || c)}</option>`).join('');
     const tzSel = $('#setTimezone');
     tzSel.innerHTML = TIMEZONES.map(([v, k]) => `<option value="${v}">${escapeHtml(t(k))}</option>`).join('');
     langSel.value = currentUser.language || 'zh-CN';
@@ -2310,7 +2318,7 @@
       <div class="forum-item" data-topic="${escapeHtml(x.id)}">
         <span class="fi-cat" data-c="${escapeHtml(x.category)}">${escapeHtml(forumCatName(x.category))}</span>
         <div class="fi-main">
-          <h3>${x.pinned ? `<span class="forum-flag">${escapeHtml(t('forum_pinned'))}</span>` : ''}${x.locked ? `<span class="forum-flag locked">${escapeHtml(t('forum_locked'))}</span>` : ''}${escapeHtml(x.title)}${x.flair ? `<span class="flair" data-f="${escapeHtml(x.flair)}">${escapeHtml(t('forum_flair_' + x.flair) || x.flair)}</span>` : ''}</h3>
+          <h3>${x.pinned ? `<span class="forum-flag">${escapeHtml(t('forum_pinned'))}</span>` : ''}${x.locked ? `<span class="forum-flag locked">${escapeHtml(t('forum_locked'))}</span>` : ''}${escapeHtml(x.title)}${x.flair ? `<span class="flair" data-f="${escapeHtml(x.flair)}">${escapeHtml(tHas('forum_flair_' + x.flair) || x.flair)}</span>` : ''}</h3>
           <p>${escapeHtml(t('forum_by'))} ${escapeHtml(x.authorName)} · ${escapeHtml(formatDate(x.createdAt))}</p>
         </div>
         <div class="fi-meta">
@@ -2348,7 +2356,7 @@
           <span>${escapeHtml(formatDate(topic.createdAt))}</span>
           <span>${escapeHtml(t('forum_views'))} ${topic.views}</span>
           <span>${escapeHtml(t('forum_replies'))} ${topic.replyCount}</span>
-          ${topic.flair ? `<span class="flair" data-f="${escapeHtml(topic.flair)}">${escapeHtml(t('forum_flair_' + topic.flair) || topic.flair)}</span>` : ''}
+          ${topic.flair ? `<span class="flair" data-f="${escapeHtml(topic.flair)}">${escapeHtml(tHas('forum_flair_' + topic.flair) || topic.flair)}</span>` : ''}
         </div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${modTools}</div>
       </div>
@@ -2570,7 +2578,44 @@
       if (item.dataset.mod) openDetail(item.dataset.mod);
     };
 
-    $('#searchInput').oninput = e => { searchQuery = e.target.value; currentPage = 1; renderMods(); };
+    const searchInput = $('#searchInput');
+    const flushSearch = () => {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+      const val = searchInput.value;
+      const changed = val !== searchQuery;
+      const needHome = currentView !== 'home';
+      searchQuery = val;
+      if (changed) currentPage = 1;
+      if (needHome) goHome();
+      if (changed || needHome) renderMods();
+      if (needHome) setTimeout(() => {
+        if (currentView !== 'home' || !searchQuery.trim()) return;
+        const exp = $('#explore');
+        if (exp) exp.scrollIntoView({ block: 'start' });
+      }, 60);
+    };
+    const queueSearch = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        if (searchComposing) return;
+        flushSearch();
+      }, 120);
+    };
+    searchInput.oninput = () => { if (!searchComposing) queueSearch(); };
+    searchInput.addEventListener('compositionstart', () => { searchComposing = true; clearTimeout(searchTimer); searchTimer = null; });
+    searchInput.addEventListener('compositionend', () => { searchComposing = false; queueSearch(); });
+    searchInput.onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      searchComposing = false;
+      flushSearch();
+      if (currentView === 'home' && searchQuery.trim()) {
+        const exp = $('#explore');
+        if (exp) exp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
     $('#sortSelect').onchange = e => { sortBy = e.target.value; currentPage = 1; renderMods(); };
     if ($('#pagination')) $('#pagination').onclick = e => {
       const btn = e.target.closest('[data-page]');
