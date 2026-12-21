@@ -1190,16 +1190,40 @@
     if (!/^https?:\/\//i.test(url)) return '';
     const bv = url.match(/bilibili\.com\/video\/(BV[0-9A-Za-z]+)/i);
     if (bv) {
-      return `<div class="video-frame"><iframe src="https://player.bilibili.com/player.html?bvid=${bv[1]}&autoplay=0" title="Bilibili 视频" scrolling="no" frameborder="0" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
+      return videoFacadeHTML(`https://player.bilibili.com/player.html?bvid=${bv[1]}&autoplay=0`, 'Bilibili 视频');
     }
     const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
     if (yt) {
-      return `<div class="video-frame"><iframe src="https://www.youtube.com/embed/${yt[1]}" title="YouTube 视频" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe></div>`;
+      return videoFacadeHTML(`https://www.youtube.com/embed/${yt[1]}`, 'YouTube 视频');
     }
     if (/\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(url) || /\/storage\/v1\/object\/public\/mod-videos\//i.test(url)) {
       return `<div class="video-frame"><video src="${escapeHtml(url)}" controls preload="metadata" playsinline></video></div>`;
     }
     return `<a class="video-link-card" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span class="vl-info"><strong>${escapeHtml(name || t('video_link'))}</strong><small>${escapeHtml(url)}</small></span><span class="vl-go">↗</span></a>`;
+  }
+
+  function videoFacadeHTML(src, title) {
+    return `<div class="video-frame video-facade" data-video-src="${escapeHtml(src)}" data-video-title="${escapeHtml(title)}" role="button" tabindex="0">
+      <div class="video-facade-inner">
+        <span class="video-play"></span>
+        <strong>${escapeHtml(t('video_load'))}</strong>
+        <small>${escapeHtml(t('video_load_hint'))}</small>
+      </div>
+    </div>`;
+  }
+  function loadVideoFacade(el) {
+    const src = el.getAttribute('data-video-src');
+    if (!src) return;
+    const frame = document.createElement('div');
+    frame.className = 'video-frame';
+    const iframe = document.createElement('iframe');
+    iframe.src = src;
+    iframe.title = el.getAttribute('data-video-title') || '';
+    iframe.setAttribute('frameborder', '0');
+    iframe.setAttribute('allowfullscreen', '');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+    frame.appendChild(iframe);
+    el.replaceWith(frame);
   }
 
   function parseRoute() {
@@ -2659,6 +2683,8 @@
 
     const detailBox = $('#detailContent');
     detailBox.onclick = e => {
+      const vfac = e.target.closest('[data-video-src]');
+      if (vfac) { loadVideoFacade(vfac); return; }
       const authorBox = e.target.closest('[data-user]');
       if (authorBox) { openUserProfile(authorBox.dataset.user); return; }
       const gimg = e.target.closest('[data-gallery]');
@@ -2688,6 +2714,8 @@
     };
     detailBox.onkeydown = e => {
       if (e.key === 'Enter') {
+        const vfac = e.target.closest('[data-video-src]');
+        if (vfac) { e.preventDefault(); loadVideoFacade(vfac); return; }
         const gimg = e.target.closest('[data-gallery]');
         if (gimg) {
           const m = mods.find(x => x.id === currentDetailId);
