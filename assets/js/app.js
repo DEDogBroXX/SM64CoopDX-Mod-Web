@@ -320,6 +320,7 @@
   let searchTimer = null, searchComposing = false;
   let draftGen = 0, keepModalsOnRoute = false, dmSearchTimer = null, findPlayerTimer = null;
   let homeDirty = false, detailSig = '';
+  let hubTab = 'mod', pendingHubScroll = false, adminSelected = new Set();
 
   
   const $  = (sel, root = document) => root.querySelector(sel);
@@ -827,35 +828,30 @@
     $('#userDropdown').hidden = true; $('#notifPanel').hidden = true;
     toast(t('toast_logout'));
   }
-  async function handleDeleteAccount() {
-    if (!currentUser) return;
-    if (!confirm(t('delete_account_confirm', { name: currentUser.name }))) return;
-    const id = currentUser.id;
+  async function purgeUser(id) {
     const myTopicIds = forumTopics.filter(x => x.authorId === id).map(x => x.id);
     const myModIds = mods.filter(m => m.authorId === id).map(m => m.id);
-    try {
-      await Promise.all([
-        dbDelete('users', id),
-        dbDeleteWhere('mods', 'author_id', id),
-        dbDeleteWhere('notifications', 'to_user_id', id),
-        dbDeleteWhere('notifications', 'from_user_id', id),
-        dbDeleteWhere('mod_comments', 'user_id', id).catch(() => {}),
-        dbDeleteWhere('forum_posts', 'author_id', id).catch(() => {}),
-        dbDeleteWhere('direct_messages', 'sender_id', id).catch(() => {}),
-        dbDeleteWhere('direct_messages', 'receiver_id', id).catch(() => {}),
-        ...myModIds.map(mid => dbDeleteWhere('mod_comments', 'mod_id', mid).catch(() => {})),
-      ]);
-      for (const tid of myTopicIds) {
-        await dbDeleteWhere('forum_posts', 'topic_id', tid).catch(() => {});
-        await dbDelete('forum_topics', tid).catch(() => {});
-      }
-      const affected = users.filter(u => (u.following || []).includes(id));
-      for (const u of affected) {
-        const nf = (u.following || []).filter(x => x !== id);
-        try { await dbUpdate('users', u.id, { following: nf }); } catch (e) {}
-        u.following = nf;
-      }
-    } catch (e) { toast('注销失败，请重试：' + e.message, true); return; }
+    await Promise.all([
+      dbDelete('users', id),
+      dbDeleteWhere('mods', 'author_id', id),
+      dbDeleteWhere('notifications', 'to_user_id', id),
+      dbDeleteWhere('notifications', 'from_user_id', id),
+      dbDeleteWhere('mod_comments', 'user_id', id).catch(() => {}),
+      dbDeleteWhere('forum_posts', 'author_id', id).catch(() => {}),
+      dbDeleteWhere('direct_messages', 'sender_id', id).catch(() => {}),
+      dbDeleteWhere('direct_messages', 'receiver_id', id).catch(() => {}),
+      ...myModIds.map(mid => dbDeleteWhere('mod_comments', 'mod_id', mid).catch(() => {})),
+    ]);
+    for (const tid of myTopicIds) {
+      await dbDeleteWhere('forum_posts', 'topic_id', tid).catch(() => {});
+      await dbDelete('forum_topics', tid).catch(() => {});
+    }
+    const affected = users.filter(u => u.id !== id && (u.following || []).includes(id));
+    for (const u of affected) {
+      const nf = (u.following || []).filter(x => x !== id);
+      try { await dbUpdate('users', u.id, { following: nf }); } catch (e) {}
+      u.following = nf;
+    }
     mods = mods.filter(m => m.authorId !== id);
     comments = comments.filter(c => c.userId !== id && !myModIds.includes(c.modId));
     notifications = notifications.filter(n => n.toUserId !== id && n.fromUserId !== id);
@@ -863,12 +859,18 @@
     forumTopics = forumTopics.filter(x => x.authorId !== id);
     forumPosts = forumPosts.filter(p => p.authorId !== id && !myTopicIds.includes(p.topicId));
     users = users.filter(u => u.id !== id);
-    forgetAccount(id); currentUser = null; saveSession(); closeAllModals();
+    forgetAccount(id);
+  }
+  async function handleDeleteAccount() {
+    if (!currentUser) return;
+    if (!confirm(t('delete_account_confirm', { name: currentUser.name }))) return;
+    try { await purgeUser(currentUser.id); }
+    catch (e) { toast('注销失败，请重试：' + e.message, true); return; }
+    currentUser = null; saveSession(); closeAllModals();
     if (currentView !== 'home') goHome();
     renderAll(); toast('账号已注销');
   }
 
-  
   function isFollowing(userId) { return !!(currentUser && (currentUser.following || []).includes(userId)); }
   async function toggleFollow(userId) {
     if (!requireLogin()) return;
@@ -1378,6 +1380,7 @@
   let searchJump = false;
   function revealExplore() {
     if (currentView !== 'home') return;
+    if (hubTab !== 'mod') switchHubTab('mod', false);
     const exp = $('#explore');
     if (!exp) return;
     const top = exp.getBoundingClientRect().top;
@@ -1414,6 +1417,35 @@
     if (location.hash === target) applyRoute();
     else location.hash = target;
   }
+  function switchHubTab(tab, scroll) {
+    if (!['game', 'mod', 'wiki', 'luaapi'].includes(tab)) tab = 'mod';
+    hubTab = tab;
+    $$('.hub-tab').forEach(b => {
+      const on = b.dataset.hubTab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('.hub-panel').forEach(p => { p.hidden = p.dataset.hubPanel !== tab; });
+    $$('.nav-links a[data-hub-nav]').forEach(a => a.classList.toggle('active', a.dataset.hubNav === tab));
+    if (scroll) scrollToHub();
+  }
+  function scrollToHub() {
+    const bar = $('#hubBar');
+    if (!bar) return;
+    const root = document.documentElement;
+    const prev = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    bar.scrollIntoView({ block: 'start' });
+    root.style.scrollBehavior = prev;
+  }
+  function openHub(tab) {
+    switchHubTab(tab, false);
+    if (currentView !== 'home') {
+      pendingHubScroll = true;
+      if (!location.hash || location.hash === '#/') applyRoute();
+      else location.hash = '#/';
+    } else scrollToHub();
+  }
   function applyRoute() {
     const keep = keepModalsOnRoute;
     keepModalsOnRoute = false;
@@ -1443,13 +1475,17 @@
     const jump = searchJump;
     searchJump = false;
     if (jump) {
+      switchHubTab('mod', false);
       revealExplore();
     } else if (r.anchor) {
+      const anchorTab = { install: 'game', explore: 'mod', categories: 'mod', wiki: 'wiki', luaapi: 'luaapi' }[r.anchor];
+      if (anchorTab && hubTab !== anchorTab) switchHubTab(anchorTab, false);
       const el = document.getElementById(r.anchor);
       if (el) el.scrollIntoView({ behavior: wasPage ? 'auto' : 'smooth', block: 'start' });
     } else if (wasPage) {
       window.scrollTo(0, homeScrollY || 0);
     }
+    if (pendingHubScroll) { pendingHubScroll = false; requestAnimationFrame(scrollToHub); }
   }
 
   function commentsFor(modId) {
@@ -2103,6 +2139,7 @@
 
   function openAdmin() {
     if (!isAdmin()) return toast('无权限访问', true);
+    adminSelected.clear();
     adminTab = 'regusers';
     renderAdmin();
     openModal('adminModal');
@@ -2144,15 +2181,57 @@
         </div>
       </div>`).join('');
   }
+  function syncAdminBulkBar() {
+    const btn = $('#adminDeleteSelected');
+    if (!btn) return;
+    const boxes = $$('#adminPanel [data-admin-check]').filter(b => !b.disabled);
+    const n = boxes.filter(b => b.checked).length;
+    const all = $('#adminSelectAll');
+    btn.disabled = n === 0;
+    btn.textContent = t('admin_delete_selected') + (n ? '（' + n + '）' : '');
+    if (all) {
+      all.checked = boxes.length > 0 && n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+    }
+  }
   function renderAdminSwitch(box) {
-    const list = users.filter(u => !u.isOfficial).sort((a,b) => a.name.localeCompare(b.name, uiLang));
-    box.innerHTML = `<div class="switch-security-note" style="margin-bottom:12px">管理员可直接切换到任意玩家账号（无需密码），请勿滥用。</div>` +
-      `<div class="switch-list">` + list.map(u => `
-        <button class="switch-item ${currentUser && u.id === currentUser.id ? 'current' : ''}" data-admin-switch="${escapeHtml(u.id)}">
-          <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="">
+    const list = users.filter(u => !u.isOfficial).sort((a, b) => a.name.localeCompare(b.name, uiLang));
+    const ids = new Set(list.map(u => u.id));
+    const selfId = currentUser ? currentUser.id : '';
+    [...adminSelected].forEach(id => { if (!ids.has(id) || id === selfId) adminSelected.delete(id); });
+    box.innerHTML = `<div class="switch-security-note" style="margin-bottom:12px">管理员可直接切换到任意玩家账号（无需密码），请勿滥用。</div>
+      <div class="admin-bulk-bar">
+        <label class="admin-check-all"><input type="checkbox" id="adminSelectAll"> <span>${escapeHtml(t('admin_select_all'))}</span></label>
+        <button type="button" class="btn btn-ghost btn-sm" id="adminDeleteSelected" disabled style="color:var(--red)">${escapeHtml(t('admin_delete_selected'))}</button>
+      </div>
+      <div class="switch-list">` + list.map(u => {
+      const self = selfId && u.id === selfId;
+      return `<div class="switch-item admin-account-item ${self ? 'current' : ''}">
+        <input type="checkbox" class="admin-user-check" data-admin-check="${escapeHtml(u.id)}" ${self ? 'disabled' : ''} ${adminSelected.has(u.id) ? 'checked' : ''} aria-label="${escapeHtml(u.name)}">
+        <button type="button" class="admin-account-main" data-admin-switch="${escapeHtml(u.id)}">
+          <img src="${escapeHtml(u.avatar || defaultAvatar(u.name))}" alt="" loading="lazy" decoding="async">
           <span class="switch-info"><strong>${escapeHtml(u.name)}</strong><small>${escapeHtml(maskEmail(u.email))}</small></span>
-          ${currentUser && u.id === currentUser.id ? '<span class="switch-tag">当前</span>' : ''}
-        </button>`).join('') + `</div>`;
+          ${self ? '<span class="switch-tag">当前</span>' : ''}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm admin-account-del" data-admin-delete="${escapeHtml(u.id)}" ${self ? 'disabled' : ''} style="color:var(--red)">${escapeHtml(t('admin_delete_account'))}</button>
+      </div>`;
+    }).join('') + `</div>`;
+    syncAdminBulkBar();
+  }
+  async function adminDeleteUsers(ids) {
+    if (!isAdmin()) return;
+    const selfId = currentUser ? currentUser.id : '';
+    const targets = [...new Set(ids)].filter(id => id !== selfId && users.some(u => u.id === id && !u.isOfficial));
+    if (!targets.length) { toast(t('admin_delete_self_tip'), true); return; }
+    if (!confirm(t('admin_delete_confirm', { count: targets.length }))) return;
+    let failed = 0;
+    for (const id of targets) {
+      try { await purgeUser(id); adminSelected.delete(id); }
+      catch (e) { failed++; }
+    }
+    renderAdmin(); renderAll();
+    if (failed) toast(t('admin_delete_fail', { failed }), true, 4200);
+    else toast(t('admin_deleted', { count: targets.length }));
   }
   async function approveUser(userId) {
     if (!isAdmin()) return;
@@ -2758,11 +2837,15 @@
       if (action === 'delete') handleDeleteAccount();
     });
 
-    $$('.nav-links a[data-action]').forEach(a => a.onclick = e => {
-      const act = a.dataset.action;
-      if (act === 'luaapi') { e.preventDefault(); closeAllModals(); openModal('luaApiModal'); }
-      if (act === 'wiki') { e.preventDefault(); closeAllModals(); openModal('wikiModal'); }
-      if (act === 'forum') { forumSearch = ''; $('#forumSearch').value = ''; renderForum(); }
+    $$('.nav-links a[data-hub-nav]').forEach(a => {
+      a.onclick = e => { e.preventDefault(); openHub(a.dataset.hubNav); };
+    });
+    if ($('#hubBar')) $('#hubBar').onclick = e => {
+      const tab = e.target.closest('[data-hub-tab]');
+      if (tab) openHub(tab.dataset.hubTab);
+    };
+    $$('.nav-links a[data-action="forum"]').forEach(a => a.onclick = () => {
+      forumSearch = ''; $('#forumSearch').value = ''; renderForum();
     });
 
     $('#langBtn').onclick = e => { e.stopPropagation(); $('#notifPanel').hidden = true; toggleLangPanel(); };
@@ -3031,14 +3114,32 @@
       if (urlEl) { draftLinks[+urlEl.dataset.linkUrl].url = urlEl.value; return; }
     };
 
-    $$('.admin-tab').forEach(b => b.onclick = () => { adminTab = b.dataset.admintab; renderAdmin(); });
+    $$('.admin-tab').forEach(b => b.onclick = () => { adminTab = b.dataset.admintab; if (adminTab !== 'switch') adminSelected.clear(); renderAdmin(); });
     $('#adminPanel').onclick = e => {
       const au = e.target.closest('[data-approve-user]'); if (au) return approveUser(au.dataset.approveUser);
       const ru = e.target.closest('[data-reject-user]'); if (ru) return rejectUser(ru.dataset.rejectUser);
       const am = e.target.closest('[data-approve-mod]'); if (am) return approveMod(am.dataset.approveMod);
       const rm = e.target.closest('[data-reject-mod]'); if (rm) return rejectMod(rm.dataset.rejectMod);
       const em = e.target.closest('[data-review-mod]'); if (em) return reviewModEdit(em.dataset.reviewMod);
+      const del = e.target.closest('[data-admin-delete]'); if (del) return adminDeleteUsers([del.dataset.adminDelete]);
+      if (e.target.closest('#adminDeleteSelected')) return adminDeleteUsers([...adminSelected]);
       const sw = e.target.closest('[data-admin-switch]'); if (sw) return adminSwitchTo(sw.dataset.adminSwitch);
+    };
+    $('#adminPanel').onchange = e => {
+      if (e.target.id === 'adminSelectAll') {
+        $$('#adminPanel [data-admin-check]').forEach(b => {
+          if (b.disabled) return;
+          b.checked = e.target.checked;
+          if (b.checked) adminSelected.add(b.dataset.adminCheck); else adminSelected.delete(b.dataset.adminCheck);
+        });
+        syncAdminBulkBar();
+        return;
+      }
+      const cb = e.target.closest('[data-admin-check]');
+      if (cb) {
+        if (cb.checked) adminSelected.add(cb.dataset.adminCheck); else adminSelected.delete(cb.dataset.adminCheck);
+        syncAdminBulkBar();
+      }
     };
 
     $('#dmSearch').oninput = e => { dmSearchQuery = e.target.value; renderDmSide(); };
@@ -3119,6 +3220,7 @@
   
   async function init() {
     applyI18n();
+    switchHubTab(hubTab, false);
     try { bindEvents(); }
     catch (e) { console.error('事件绑定异常（请确认 index.html 与 app.js 版本一致）', e); }
     renderAll();
